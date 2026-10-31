@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 interface NearbyTransportContract {
-    val peers: StateFlow>
+    val peers: StateFlow<Map<String, NearbyPeer>>    
     val isMeshActive: StateFlow<Boolean>
     val incomingFrames: SharedFlow<IncomingRawFrame>
 
