@@ -22,7 +22,7 @@ Los requisitos funcionales, no funcionales y especificaciones detalladas se encu
 
 |Integrante|Trabajo técnico principal|Primer entregable verificable|
 |---|---|---|
-|**José Pereda**|Base de la aplicación Android (Kotlin, Jetpack Compose y MVVM), contratos compartidos y coordinación de integración. Posteriormente, integración Android ↔ Nodo RESILIA.|Proyecto Android ejecutable y modelo inicial de mensajes compartido. Seguimiento de integración y desarrollo del backend del Nodo RESILIA.|Servicio local de recepción de mensajes y seguimiento de tareas de integración.|
+|**José Pereda**|Base de la aplicación Android (Kotlin, Jetpack Compose y MVVM), contratos compartidos y coordinación de integración. Posteriormente, integración Android ↔ Nodo RESILIA.|Proyecto Android ejecutable y modelo inicial de mensajes compartido. Seguimiento de integración y desarrollo del backend del Nodo RESILIA. Servicio local de recepción de mensajes y seguimiento de tareas de integración.|
 |**Renzo Ccente**|Protocolo de comunicación P2P, deduplicación, prioridades, TTL, confirmaciones y Store-and-Forward.|Implementación de la lógica de intercambio y retransmisión de mensajes con sus respectivas pruebas.|
 |**Arnol**|Transporte mediante Nearby Connections: descubrimiento, conexión, envío y recepción de datos.|Comunicación funcional entre dispositivos Android sin Internet.|
 |**Erick**|Desarrollo de interfaces Android con Kotlin y Jetpack Compose.|Interfaces funcionales para la creación y visualización de mensajes.|
