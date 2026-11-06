@@ -22,12 +22,11 @@ Los requisitos funcionales, no funcionales y especificaciones detalladas se encu
 
 |Integrante|Trabajo técnico principal|Primer entregable verificable|
 |---|---|---|
-|**José Pereda**|Base de la aplicación Android (Kotlin, Jetpack Compose y MVVM), contratos compartidos y coordinación de integración. Posteriormente, integración Android ↔ Nodo RESILIA.|Proyecto Android ejecutable y modelo inicial de mensajes compartido.|
+|**José Pereda**|Base de la aplicación Android (Kotlin, Jetpack Compose y MVVM), contratos compartidos y coordinación de integración. Posteriormente, integración Android ↔ Nodo RESILIA.|Proyecto Android ejecutable y modelo inicial de mensajes compartido. Seguimiento de integración y desarrollo del backend del Nodo RESILIA en coordinación con José.|Servicio local de recepción de mensajes y seguimiento de tareas de integración.|
 |**Renzo Ccente**|Protocolo de comunicación P2P, deduplicación, prioridades, TTL, confirmaciones y Store-and-Forward.|Implementación de la lógica de intercambio y retransmisión de mensajes con sus respectivas pruebas.|
 |**Arnol**|Transporte mediante Nearby Connections: descubrimiento, conexión, envío y recepción de datos.|Comunicación funcional entre dispositivos Android sin Internet.|
 |**Erick**|Desarrollo de interfaces Android con Kotlin y Jetpack Compose.|Interfaces funcionales para la creación y visualización de mensajes.|
 |**Robert Erick Paredes**|Persistencia Android mediante Room/SQLite: entidades, DAO, consultas, índices y transacciones.|Almacenamiento y recuperación de mensajes con pruebas de persistencia y deduplicación.|
-|**Brayan Chafloque**|Seguimiento de integración y desarrollo del backend del Nodo RESILIA en coordinación con José.|Servicio local de recepción de mensajes y seguimiento de tareas de integración.|
 |**Romeo Trujillo**|Desarrollo del centro de comando web e integración con las API correspondientes.|Interfaz web funcional y conexión con el backend.|
 
 Las responsabilidades principales no impiden que los integrantes colaboren en otros componentes cuando sea necesario.
