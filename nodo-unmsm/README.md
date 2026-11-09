@@ -1,22 +1,36 @@
-# Login del Nodo RESILIA UNMSM
+# Nodo RESILIA UNMSM
 
-El nodo autentica cuentas de la app móvil con usuario y contraseña. Las cuentas se crean por consola; no hay registro público. Las contraseñas se almacenan con Argon2 y los tokens de sesión se guardan únicamente como huellas SHA-256. Las sesiones vencen a los 60 minutos; cerrar sesión las revoca.
+El nodo ejecuta la API FastAPI y autentica cuentas de la app móvil con usuario y contraseña. Las cuentas se crean por consola. Las contraseñas se almacenan con Argon2 y los tokens de sesión se guardan como huellas SHA-256. Las sesiones vencen a los 60 minutos y se pueden revocar al cerrar sesión.
 
-## Ejecutar
+## Ejecutar con Docker Compose
 
-Desde esta carpeta:
+Desde `nodo-unmsm/`:
 
-1. Instalar dependencias: python -m pip install -r requirements.txt
-2. Configurar RESILIA_DATABASE_URL. Para desarrollo puede omitirse y se usará SQLite local. Para PostgreSQL usar postgresql+psycopg://usuario:clave@host/base.
-3. Crear una cuenta: python -m app.create_user usuario --role UNIVERSITY_USER
-4. Iniciar el servicio: uvicorn app.main:app --reload
+1. Copiar `.env.example` a `.env` y completar `POSTGRES_PASSWORD`.
+2. Ejecutar `docker compose up --build -d`.
+3. Consultar `http://127.0.0.1:8000/salud`. La API responde `200` si PostgreSQL está disponible y `503` si no puede consultarlo.
+4. Crear una cuenta con `docker compose exec api python -m app.create_user usuario --role UNIVERSITY_USER`.
 
-En desarrollo, inicie el nodo en el equipo y ejecute `adb reverse tcp:8000 tcp:8000` con el emulador o con un dispositivo conectado por USB antes de abrir la app. La compilación debug usa `http://127.0.0.1:8000/`. Para conectarse a un nodo real, configure la propiedad Gradle `resiliaAuthBaseUrl` con su URL HTTPS. No incluya claves ni contraseñas en el repositorio.
+PostgreSQL conserva los datos en el volumen `postgres-data`. Para detener los servicios, usar `docker compose down`. Si el puerto 8000 está ocupado, cambiar `RESILIA_HTTP_PORT` en `.env`.
 
-## Contrato
+## Ejecutar sin Docker
 
-- POST /v1/auth/login con {"username":"...","password":"..."} devuelve access_token, token_type, expires_in y user (id, username, role).
-- GET /v1/auth/me con Authorization: Bearer <token> devuelve el usuario autenticado.
-- POST /v1/auth/logout con Authorization: Bearer <token> revoca la sesión.
+1. Instalar las dependencias con `python -m pip install -r requirements.txt`.
+2. Crear una cuenta con `python -m app.create_user usuario --role UNIVERSITY_USER`.
+3. Iniciar el servicio con `python -m uvicorn app.main:app --reload`.
 
-Las cuentas inactivas, los usuarios inexistentes y las contraseñas erróneas reciben el mismo error de acceso. Después de cinco intentos fallidos por usuario en quince minutos, el servicio devuelve HTTP 429. Los permisos por rol se comprueban en el servidor mediante require_roles cuando se agreguen rutas protegidas.
+Por defecto se usa SQLite local. Para usar PostgreSQL fuera de Compose, configurar `RESILIA_DATABASE_URL` con una URL del controlador `postgresql+psycopg`.
+
+Para probar Android en el emulador o por USB, ejecutar `adb reverse tcp:8000 tcp:8000` antes de abrir la app. Si Compose usa otro puerto, sustituir el segundo `8000` por ese puerto. Para un nodo real, configurar `resiliaAuthBaseUrl` con su URL HTTPS.
+
+## API de autenticación
+
+- `POST /v1/auth/login` recibe `username` y `password` y devuelve el token, su vigencia y el usuario.
+- `GET /v1/auth/me` devuelve el usuario autenticado con `Authorization: Bearer <token>`.
+- `POST /v1/auth/logout` revoca la sesión asociada al token.
+
+Las cuentas inactivas, los usuarios inexistentes y las contraseñas erróneas reciben el mismo error. Tras cinco intentos fallidos por usuario en quince minutos, la API devuelve `429`.
+
+## Pruebas
+
+Ejecutar `python -m pip install -r requirements-dev.txt` y `python -m pytest -q` desde esta carpeta.
