@@ -35,7 +35,7 @@ class GoogleNearbyTransportManager(
     private val strategy = Strategy.P2P_CLUSTER
     private var currentLocalSenderId = "android-unmsm-node"
 
-    private val _peers = MutableStateFlow>(emptyMap())
+    private val _peers = MutableStateFlow<Map<String, NearbyPeer>>(emptyMap())
     override val peers = _peers.asStateFlow()
 
     private val _isMeshActive = MutableStateFlow(false)

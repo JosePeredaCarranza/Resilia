@@ -1,47 +1,48 @@
 package com.resilia.app
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import com.resilia.app.data.auth.AuthClient
+import com.resilia.app.ui.login.LoginScreen
+import com.resilia.app.ui.login.LoginViewModel
 import com.resilia.app.ui.theme.RESILIATheme
 
 class MainActivity : ComponentActivity() {
+    private val loginViewModel: LoginViewModel by viewModels {
+        LoginViewModel.Factory(AuthClient(BuildConfig.AUTH_BASE_URL))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         setContent {
             RESILIATheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
+                val state by loginViewModel.state.collectAsState()
+                LaunchedEffect(loginViewModel) {
+                    loginViewModel.messages.collect { message ->
+                        Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                    }
                 }
+                LoginScreen(
+                    state = state,
+                    onUsernameChange = loginViewModel::updateUsername,
+                    onPasswordChange = loginViewModel::updatePassword,
+                    onPasswordVisibilityChange = loginViewModel::togglePasswordVisibility,
+                    onLogin = loginViewModel::login,
+                )
             }
         }
-    }
-}
-
-@Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
-}
-
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-    RESILIATheme {
-        Greeting("Android")
     }
 }
