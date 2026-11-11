@@ -11,29 +11,45 @@ class ReceiveMessageUseCase(
     private val contentHasher: ContentHasher,
     private val packetValidator: PacketValidator
 ) {
-    fun receive( packet: ResiliaPacket, receivedFrom: String ): ReceiveResult {
+    fun receive(
+        packet: ResiliaPacket,
+        receivedFrom: String
+    ): ReceiveResult {
+
         val rejectionReason = packetValidator.validate(packet)
-        if(rejectionReason != null){
-            return ReceiveResult.Rejected(
-                rejectionReason
-            )
+
+        if (rejectionReason != null) {
+            return ReceiveResult.Rejected(rejectionReason)
         }
 
-        val canonicalContent = contentHasher.canonicalContent(
-            packet.message
-        )
-        val contentHash = contentHasher.hashCanonical(
-            canonicalContent
-        )
+        val canonicalContent = try {
+            contentHasher.canonicalContent(packet.message)
+        } catch (_: IllegalArgumentException) {
+            return ReceiveResult.Rejected(
+                ProtocolRejectionReason.INVALID_FORMAT
+            )
+        } catch (error: Exception) {
+            return ReceiveResult.StorageFailure(error)
+        }
 
-        return when (
-            val result = messageStore.acceptIncoming(
+        val contentHash = try {
+            contentHasher.hashCanonical(canonicalContent)
+        } catch (error: Exception) {
+            return ReceiveResult.StorageFailure(error)
+        }
+
+        val storeResult = try {
+            messageStore.acceptIncoming(
                 packet = packet,
                 contentHash = contentHash,
                 canonicalContent = canonicalContent,
                 receivedFrom = receivedFrom
             )
-        ) {
+        } catch (error: Exception) {
+            return ReceiveResult.StorageFailure(error)
+        }
+
+        return when (storeResult) {
 
             StoreAcceptanceResult.Inserted ->
                 ReceiveResult.Accepted
@@ -48,7 +64,7 @@ class ReceiveMessageUseCase(
 
             is StoreAcceptanceResult.StorageFailure ->
                 ReceiveResult.StorageFailure(
-                    result.cause
+                    storeResult.cause
                 )
         }
     }

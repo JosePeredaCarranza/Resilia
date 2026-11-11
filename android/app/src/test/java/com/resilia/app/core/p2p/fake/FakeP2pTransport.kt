@@ -1,71 +1,115 @@
 package com.resilia.app.core.p2p.fake
 
+import com.resilia.app.core.p2p.domain.P2pFrameCodec
 import com.resilia.app.core.p2p.model.AckFrame
-import com.resilia.app.core.p2p.model.P2pFrame
+import com.resilia.app.core.p2p.model.P2pEnvelope
 import com.resilia.app.core.p2p.port.P2pTransport
 
 class FakeP2pTransport(
-    private val localPeerId: String
+    val endpointId: String
 ) : P2pTransport {
 
-    private val receivers =
-        mutableMapOf<
-                String,
-                    (String, P2pFrame) -> Unit
-                >()
+    private val peers =
+        mutableMapOf<String, FakeP2pTransport>()
 
-    private val failNextAckPeers =
+    private val disconnected =
         mutableSetOf<String>()
 
-    private val sentFrames =
-        mutableListOf<Pair<String, P2pFrame>>()
+    private val inbox =
+        ArrayDeque<Pair<String, ByteArray>>()
 
-    fun connect(
-        peerId: String,
-        receiver: (String, P2pFrame) -> Unit
+    private val sent =
+        mutableListOf<ByteArray>()
+
+    private var receiver:
+            ((String, ByteArray) -> Unit)? = null
+
+    private var dropNextAck = false
+
+    private val codec = P2pFrameCodec()
+
+    fun bind(
+        receiver: (String, ByteArray) -> Unit
     ) {
-        receivers[peerId] = receiver
+        this.receiver = receiver
     }
 
-    fun failNextAckTo(
-        peerId: String
-    ) {
-        failNextAckPeers.add(peerId)
+    fun connect(other: FakeP2pTransport) {
+        peers[other.endpointId] = other
+        other.peers[endpointId] = this
+
+        disconnected.remove(other.endpointId)
+        other.disconnected.remove(endpointId)
+    }
+
+    fun disconnect(peerId: String) {
+        disconnected.add(peerId)
+
+        peers[peerId]
+            ?.disconnected
+            ?.add(endpointId)
+    }
+
+    fun reconnect(peerId: String) {
+        disconnected.remove(peerId)
+
+        peers[peerId]
+            ?.disconnected
+            ?.remove(endpointId)
+    }
+
+    fun dropNextAck() {
+        dropNextAck = true
     }
 
     override fun send(
         peerId: String,
-        frame: P2pFrame
+        payload: ByteArray
     ): Boolean {
 
-        sentFrames.add(
-            peerId to frame
-        )
+        if (peerId in disconnected) return false
 
-        if (
-            frame is AckFrame &&
-            failNextAckPeers.remove(peerId)
-        ) {
+        val target = peers[peerId]
+            ?: return false
+
+        if (endpointId in target.disconnected) {
             return false
         }
 
-        val receiver =
-            receivers[peerId]
-                ?: return false
+        sent.add(payload.copyOf())
 
-        receiver(
-            localPeerId,
-            frame
+        if (
+            dropNextAck &&
+            codec.decodeOrNull(payload)?.frame is AckFrame
+        ) {
+            dropNextAck = false
+
+            // Simula un ACK perdido durante la transmisión.
+            return true
+        }
+
+        target.inbox.add(
+            endpointId to payload.copyOf()
         )
 
         return true
     }
 
-    fun framesSentTo(
-        peerId: String
-    ): List<P2pFrame> {
-        return sentFrames
-            .filter { it.first == peerId }
-            .map { it.second }
+    fun deliverOne(): Boolean {
+        if (inbox.isEmpty()) return false
+
+        val (from, payload) = inbox.removeFirst()
+
+        if (from !in disconnected) {
+            receiver?.invoke(from, payload)
+        }
+
+        return true
+    }
+
+    fun sentFrames(): List<P2pEnvelope> {
+        return sent.mapNotNull(
+            codec::decodeOrNull
+        )
     }
 }

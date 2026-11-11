@@ -34,7 +34,11 @@ enum class AckStatus {
 
 data class AckFrame(
     val messageId: String,
-    val status: AckStatus,
-    val ackType: AckType,
+    val result: AckStatus,
+    val scope: AckType,
     val reason: ProtocolRejectionReason? = null
 ) : P2pFrame
+
+data class UpdateFrame(
+    val knownReceipts : List<String>
+): P2pFrame

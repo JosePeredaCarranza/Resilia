@@ -49,8 +49,7 @@ class PacketValidatorTest {
     @Test
     fun expiredPacketIsRejected() {
         val packet = packet(
-            expiresAt =
-                "2026-10-31T11:59:59Z"
+            expiresAt = "2026-10-31T11:59:59Z"
         )
 
         assertEquals(
@@ -108,20 +107,17 @@ class PacketValidatorTest {
 
         return ResiliaPacket(
             message = ResiliaMessage(
-                protocolVersion =
-                    protocolVersion,
+                protocolVersion = protocolVersion,
                 id = id,
                 originId = "phone-a",
-                type =
-                    ResiliaMessageType.SOS,
-                priority =
-                    MessagePriority.P1,
+                type = ResiliaMessageType.SOS,
+                priority = MessagePriority.P1,
                 createdAt =
                     "2026-10-31T11:00:00Z",
                 expiresAt = expiresAt,
                 maxHops = maxHops,
                 payload = buildJsonObject {
-                    put("message", "SOS")
+                    put("description", "SOS")
                 },
                 signature = null
             ),

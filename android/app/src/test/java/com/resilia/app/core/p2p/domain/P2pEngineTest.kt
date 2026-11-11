@@ -2,17 +2,11 @@ package com.resilia.app.core.p2p.domain
 
 import com.resilia.app.core.p2p.fake.FakeP2pTransport
 import com.resilia.app.core.p2p.fake.InMemoryMessageStore
-import com.resilia.app.core.p2p.model.AckFrame
-import com.resilia.app.core.protocol.model.MessagePriority
-import com.resilia.app.core.protocol.model.ResiliaMessage
-import com.resilia.app.core.protocol.model.ResiliaMessageType
-import com.resilia.app.core.protocol.model.ResiliaPacket
-import com.resilia.app.core.protocol.model.TransitMetadata
+import com.resilia.app.core.p2p.model.*
+import com.resilia.app.core.protocol.model.*
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import java.time.Clock
 import java.time.Instant
@@ -27,196 +21,250 @@ class P2pEngineTest {
 
     private val hasher = ContentHasher()
 
-    @Test
-    fun messageTravelsFromAToBToC() {
+    private data class Device(
+        val id: String,
+        val store: InMemoryMessageStore,
+        val transport: FakeP2pTransport,
+        val engine: P2pEngine
+    )
 
-        val storeA = InMemoryMessageStore()
-        val storeB = InMemoryMessageStore()
-        val storeC = InMemoryMessageStore()
+    private fun device(
+        id: String,
+        resolvedIds: Set<String> = emptySet(),
+        trustedReceiptIds: Set<String> = emptySet()
+    ): Device {
 
-        val transportA =
-            FakeP2pTransport("A")
+        val store = InMemoryMessageStore()
+        val transport = FakeP2pTransport(id)
 
-        val transportB =
-            FakeP2pTransport("B")
+        val validator = PacketValidator(clock) { message ->
+            // Confianza simulada exclusivamente para pruebas.
+            // No representa una verificación criptográfica.
+            message.id in trustedReceiptIds
+        }
 
-        val transportC =
-            FakeP2pTransport("C")
-
-        val engineA =
-            createEngine(
-                storeA,
-                transportA
+        val engine = P2pEngine(
+            localSenderId = id,
+            messageStore = store,
+            transport = transport,
+            inventoryPlanner = InventoryPlanner(),
+            messagePrioritizer = MessagePrioritizer(),
+            propagationPolicy = PropagationPolicy(clock) {
+                it in resolvedIds
+            },
+            receiveMessageUseCase = ReceiveMessageUseCase(
+                store,
+                hasher,
+                validator
             )
-
-        val engineB =
-            createEngine(
-                storeB,
-                transportB
-            )
-
-        val engineC =
-            createEngine(
-                storeC,
-                transportC
-            )
-
-        transportA.connect("B") { from, frame ->
-            engineB.onFrame(from, frame)
-        }
-
-        transportB.connect("A") { from, frame ->
-            engineA.onFrame(from, frame)
-        }
-
-        transportB.connect("C") { from, frame ->
-            engineC.onFrame(from, frame)
-        }
-
-        transportC.connect("B") { from, frame ->
-            engineB.onFrame(from, frame)
-        }
-
-        val original = packet()
-
-        storeA.seed(
-            original,
-            hasher
         )
 
-        // B encuentra a A.
-        engineB.onConnected("A")
+        transport.bind(engine::onBytes)
 
-        val packetAtB =
-            storeB.packet(
-                original.message.id
-            )
+        return Device(
+            id,
+            store,
+            transport,
+            engine
+        )
+    }
+
+    private fun connect(a: Device, b: Device) {
+        a.transport.connect(b.transport)
+
+        a.engine.onConnected(b.id)
+        b.engine.onConnected(a.id)
+
+        pump(a, b)
+    }
+
+    private fun pump(vararg devices: Device) {
+        repeat(20000) {
+            val delivered = devices.count {
+                it.transport.deliverOne()
+            }
+
+            if (delivered == 0) return
+        }
+
+        fail("El intercambio no terminó en 20000 iteraciones")
+    }
+
+    private fun uuid(index: Int): String =
+        "550e8400-e29b-41d4-a716-%012x".format(index)
+
+    private fun sos(
+        id: String = uuid(1),
+        priority: MessagePriority = MessagePriority.P1,
+        hops: Int = 0
+    ): ResiliaPacket = ResiliaPacket(
+        message = ResiliaMessage(
+            protocolVersion = 1,
+            id = id,
+            originId = "A",
+            type = ResiliaMessageType.SOS,
+            priority = priority,
+            createdAt = "2026-10-31T11:00:00Z",
+            expiresAt = "2026-10-31T13:00:00Z",
+            maxHops = 5,
+            payload = buildJsonObject {
+                put("description", "Emergencia")
+            },
+            signature = null
+        ),
+        transit = TransitMetadata(
+            hopCount = hops
+        )
+    )
+
+    private fun receipt(
+        id: String,
+        sosId: String
+    ): ResiliaPacket = ResiliaPacket(
+        message = ResiliaMessage(
+            protocolVersion = 1,
+            id = id,
+            originId = "resilia-unmsm-01",
+            type = ResiliaMessageType.DELIVERY_RECEIPT,
+            priority = MessagePriority.P3,
+            createdAt = "2026-10-31T11:30:00Z",
+            expiresAt = "2026-10-31T13:00:00Z",
+            maxHops = 5,
+            payload = buildJsonObject {
+                put("message_id", sosId)
+                put("receiver_id", "resilia-unmsm-01")
+                put("scope", "ACK_NODE")
+                put("accepted_at", "2026-10-31T11:30:00Z")
+                put("receipt_id", uuid(800))
+            },
+            signature = null
+        ),
+        transit = TransitMetadata(hopCount = 0)
+    )
+
+    @Test
+    fun messageTravelsFromAToBToC() {
+        val a = device("A")
+        val b = device("B")
+        val c = device("C")
+
+        val original = sos()
+        a.store.seed(original, hasher)
+
+        connect(a, b)
 
         assertEquals(
             1,
-            packetAtB?.transit?.hopCount
+            b.store.packet(original.message.id)
+                ?.transit?.hopCount
         )
 
         assertEquals(
             original.message,
-            packetAtB?.message
+            b.store.packet(original.message.id)
+                ?.message
         )
 
         assertTrue(
-            storeA.wasAcknowledged(
+            a.store.wasAcknowledged(
                 original.message.id,
                 "B"
             )
         )
 
-        // C encuentra a B.
-        engineC.onConnected("B")
-
-        val packetAtC =
-            storeC.packet(
-                original.message.id
-            )
+        connect(b, c)
 
         assertEquals(
             2,
-            packetAtC?.transit?.hopCount
+            c.store.packet(original.message.id)
+                ?.transit?.hopCount
         )
 
         assertEquals(
             original.message,
-            packetAtC?.message
+            c.store.packet(original.message.id)
+                ?.message
+        )
+
+        assertTrue(
+            b.store.wasAcknowledged(
+                original.message.id,
+                "C"
+            )
         )
 
         assertEquals(
             0,
-            storeA.packet(
-                original.message.id
-            )?.transit?.hopCount
-        )
-
-        assertTrue(
-            storeB.wasAcknowledged(
-                original.message.id,
-                "C"
-            )
+            a.store.packet(original.message.id)
+                ?.transit?.hopCount
         )
     }
 
     @Test
     fun missingAckKeepsMessagePendingAndRetriesWithoutDuplicate() {
+        val a = device("A")
+        val b = device("B")
 
-        val storeA = InMemoryMessageStore()
-        val storeB = InMemoryMessageStore()
+        val packet = sos()
+        a.store.seed(packet, hasher)
 
-        val transportA =
-            FakeP2pTransport("A")
+        b.transport.dropNextAck()
 
-        val transportB =
-            FakeP2pTransport("B")
+        connect(a, b)
 
-        val engineA =
-            createEngine(
-                storeA,
-                transportA
-            )
-
-        val engineB =
-            createEngine(
-                storeB,
-                transportB
-            )
-
-        transportA.connect("B") { from, frame ->
-            engineB.onFrame(from, frame)
-        }
-
-        transportB.connect("A") { from, frame ->
-            engineA.onFrame(from, frame)
-        }
-
-        val original = packet()
-
-        storeA.seed(
-            original,
-            hasher
-        )
-
-        transportB.failNextAckTo("A")
-
-        engineB.onConnected("A")
-
-        assertEquals(
-            1,
-            storeB.size()
-        )
-
-        assertEquals(
-            1,
-            storeA.pendingCount("B")
-        )
+        assertEquals(1, b.store.size())
+        assertEquals(1, a.store.pendingCount("B"))
 
         assertFalse(
-            storeA.wasAcknowledged(
-                original.message.id,
+            a.store.wasAcknowledged(
+                packet.message.id,
                 "B"
             )
         )
 
-        engineA.retryPending("B")
+        a.engine.retryPending("B")
+        pump(a, b)
 
-        assertEquals(
-            1,
-            storeB.size()
-        )
-
-        assertEquals(
-            0,
-            storeA.pendingCount("B")
-        )
+        assertEquals(1, b.store.size())
+        assertEquals(0, a.store.pendingCount("B"))
 
         assertTrue(
-            storeA.wasAcknowledged(
-                original.message.id,
+            a.store.wasAcknowledged(
+                packet.message.id,
+                "B"
+            )
+        )
+    }
+
+    @Test
+    fun reconnectRetriesPendingAfterLostAck() {
+        val a = device("A")
+        val b = device("B")
+
+        val packet = sos()
+        a.store.seed(packet, hasher)
+
+        b.transport.dropNextAck()
+        connect(a, b)
+
+        assertEquals(1, a.store.pendingCount("B"))
+
+        a.transport.disconnect("B")
+        a.engine.onDisconnected("B")
+        b.engine.onDisconnected("A")
+
+        a.transport.reconnect("B")
+        a.engine.onConnected("B")
+        b.engine.onConnected("A")
+
+        pump(a, b)
+
+        assertEquals(1, b.store.size())
+        assertEquals(0, a.store.pendingCount("B"))
+
+        assertTrue(
+            a.store.wasAcknowledged(
+                packet.message.id,
                 "B"
             )
         )
@@ -224,124 +272,228 @@ class P2pEngineTest {
 
     @Test
     fun storageFailureDoesNotProduceSuccessfulAck() {
+        val a = device("A")
+        val b = device("B")
 
-        val storeA = InMemoryMessageStore()
-        val storeB = InMemoryMessageStore()
+        val packet = sos()
+        a.store.seed(packet, hasher)
 
-        val transportA =
-            FakeP2pTransport("A")
+        b.store.failNextWrite()
 
-        val transportB =
-            FakeP2pTransport("B")
+        connect(a, b)
 
-        val engineA =
-            createEngine(
-                storeA,
-                transportA
-            )
-
-        val engineB =
-            createEngine(
-                storeB,
-                transportB
-            )
-
-        transportA.connect("B") { from, frame ->
-            engineB.onFrame(from, frame)
-        }
-
-        transportB.connect("A") { from, frame ->
-            engineA.onFrame(from, frame)
-        }
-
-        val original = packet()
-
-        storeA.seed(
-            original,
-            hasher
-        )
-
-        storeB.failNextWrite()
-
-        engineB.onConnected("A")
-
-        assertEquals(
-            0,
-            storeB.size()
-        )
-
-        assertEquals(
-            1,
-            storeA.pendingCount("B")
-        )
-
-        val acks =
-            transportB
-                .framesSentTo("A")
-                .filterIsInstance<AckFrame>()
+        assertEquals(0, b.store.size())
+        assertEquals(1, a.store.pendingCount("B"))
 
         assertTrue(
-            acks.isEmpty()
+            b.transport.sentFrames().none {
+                it.frame is AckFrame
+            }
         )
     }
 
-    private fun createEngine(
-        store: InMemoryMessageStore,
-        transport: FakeP2pTransport
-    ): P2pEngine {
+    @Test
+    fun helloBeforeOnConnectedIsBufferedAndExchangeCompletes() {
+        val a = device("A")
+        val b = device("B")
 
-        val validator =
-            PacketValidator(clock)
+        val packet = sos()
+        a.store.seed(packet, hasher)
 
-        val receiver =
-            ReceiveMessageUseCase(
-                messageStore = store,
-                contentHasher = hasher,
-                packetValidator = validator
+        a.transport.connect(b.transport)
+        a.engine.onConnected("B")
+
+        // HELLO llega a B antes de onConnected.
+        assertTrue(b.transport.deliverOne())
+
+        b.engine.onConnected("A")
+        pump(a, b)
+
+        assertEquals(1, b.store.size())
+
+        assertTrue(
+            a.store.wasAcknowledged(
+                packet.message.id,
+                "B"
             )
-
-        return P2pEngine(
-            messageStore = store,
-            transport = transport,
-            inventoryPlanner =
-                InventoryPlanner(),
-            messagePrioritizer =
-                MessagePrioritizer(),
-            propagationPolicy =
-                PropagationPolicy(clock),
-            receiveMessageUseCase =
-                receiver
         )
     }
 
-    private fun packet(): ResiliaPacket {
-        return ResiliaPacket(
-            message = ResiliaMessage(
+    @Test
+    fun ackFromDifferentSessionCannotClearPending() {
+        val a = device("A")
+        val b = device("B")
+
+        val packet = sos()
+        a.store.seed(packet, hasher)
+
+        b.transport.dropNextAck()
+        connect(a, b)
+
+        assertEquals(1, a.store.pendingCount("B"))
+
+        a.engine.onFrame(
+            "B",
+            P2pEnvelope(
                 protocolVersion = 1,
-                id =
-                    "550e8400-e29b-41d4-a716-446655440000",
-                originId = "A",
-                type =
-                    ResiliaMessageType.SOS,
-                priority =
-                    MessagePriority.P1,
-                createdAt =
-                    "2026-10-31T11:00:00Z",
-                expiresAt =
-                    "2026-10-31T13:00:00Z",
-                maxHops = 5,
-                payload = buildJsonObject {
-                    put(
-                        "message",
-                        "Emergency"
-                    )
-                },
-                signature = null
-            ),
-            transit =
-                TransitMetadata(
-                    hopCount = 0
+                sessionId = uuid(900),
+                senderId = "B",
+                frame = AckFrame(
+                    packet.message.id,
+                    AckStatus.ACCEPTED,
+                    AckType.ACK_PEER
                 )
+            )
         )
+
+        assertEquals(1, a.store.pendingCount("B"))
+
+        assertFalse(
+            a.store.wasAcknowledged(
+                packet.message.id,
+                "B"
+            )
+        )
+    }
+
+    @Test
+    fun inventoryWithMultiplePagesRequestsP1BeforeP5() {
+        val a = device("A")
+        val b = device("B")
+
+        repeat(50) { i ->
+            a.store.seed(
+                sos(
+                    uuid(i + 1),
+                    MessagePriority.P5
+                ),
+                hasher
+            )
+        }
+
+        val urgent = sos(
+            uuid(100),
+            MessagePriority.P1
+        )
+
+        a.store.seed(urgent, hasher)
+
+        connect(a, b)
+
+        assertEquals(51, b.store.size())
+
+        val transfers = a.transport.sentFrames()
+            .map { it.frame }
+            .filterIsInstance<TransferFrame>()
+
+        assertEquals(51, transfers.size)
+
+        assertEquals(
+            urgent.message.id,
+            transfers.first().packet.message.id
+        )
+
+        assertTrue(
+            a.transport.sentFrames()
+                .map { it.frame }
+                .filterIsInstance<InventoryFrame>()
+                .size >= 2
+        )
+    }
+
+    @Test
+    fun updateAnnouncesReceiptAndReceiverRequestsItByDiff() {
+        val receiptId = uuid(700)
+
+        val a = device("A")
+        val b = device(
+            "B",
+            trustedReceiptIds = setOf(receiptId)
+        )
+
+        connect(a, b)
+
+        // Inyectamos un comprobante simulado.
+        // No estamos implementando el Nodo real.
+        val receipt = receipt(
+            receiptId,
+            uuid(1)
+        )
+
+        a.store.seed(receipt, hasher)
+
+        a.engine.announceReceipts("B")
+        pump(a, b)
+
+        assertEquals(
+            receipt.message,
+            b.store.packet(receiptId)?.message
+        )
+
+        assertTrue(
+            a.store.wasAcknowledged(
+                receiptId,
+                "B"
+            )
+        )
+
+        assertTrue(
+            a.transport.sentFrames().any {
+                (it.frame as? UpdateFrame)
+                    ?.knownReceipts
+                    ?.contains(receiptId) == true
+            }
+        )
+
+        assertTrue(
+            b.transport.sentFrames().any {
+                (it.frame as? DiffFrame)
+                    ?.requestedIds
+                    ?.contains(receiptId) == true
+            }
+        )
+    }
+
+    @Test
+    fun receiptIsRejectedWithoutAuthenticatedReceiptPolicy() {
+        val a = device("A")
+        val b = device("B")
+
+        val receipt = receipt(
+            uuid(701),
+            uuid(1)
+        )
+
+        a.store.seed(receipt, hasher)
+
+        connect(a, b)
+
+        assertNull(
+            b.store.packet(receipt.message.id)
+        )
+
+        assertFalse(
+            a.store.wasAcknowledged(
+                receipt.message.id,
+                "B"
+            )
+        )
+    }
+
+    @Test
+    fun resolvedMessageIsNotAdvertisedWhenPolicySaysResolved() {
+        val packet = sos()
+
+        val a = device(
+            "A",
+            resolvedIds = setOf(packet.message.id)
+        )
+
+        val b = device("B")
+
+        a.store.seed(packet, hasher)
+        connect(a, b)
+
+        assertEquals(0, b.store.size())
     }
 }

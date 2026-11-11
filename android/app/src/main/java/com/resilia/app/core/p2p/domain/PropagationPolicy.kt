@@ -5,9 +5,17 @@ import java.time.Clock
 import java.time.Instant
 
 class PropagationPolicy(
-    private val clock : Clock
+    private val clock : Clock,
+
+    private val isResolved: (String) -> Boolean = {false}
+
 ){
     fun evaluate(packet : ResiliaPacket) : PropagationDecision{
+
+        if (isResolved(packet.message.id)){
+            return PropagationDecision.RESOLVED
+        }
+
         val expiresAt = Instant.parse(packet.message.expiresAt)
 
         if (!expiresAt.isAfter(clock.instant())){
