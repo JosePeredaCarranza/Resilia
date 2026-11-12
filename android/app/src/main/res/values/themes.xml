@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.RESILIA" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.RESILIA" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/resilia_background</item>
+        <item name="android:statusBarColor">@color/resilia_background</item>
+        <item name="android:navigationBarColor">@color/resilia_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.RESILIA.Starting.Base" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/resilia_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/resilia_splash_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.RESILIA</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.RESILIA.Starting" parent="Theme.RESILIA.Starting.Base" />
 </resources>

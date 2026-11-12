@@ -1,6 +1,9 @@
 package com.resilia.app.ui.theme
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.colorResource
+import com.resilia.app.R
 
 val Purple80 = Color(0xFFD0BCFF)
 val PurpleGrey80 = Color(0xFFCCC2DC)
@@ -11,7 +14,8 @@ val PurpleGrey40 = Color(0xFF625b71)
 val Pink40 = Color(0xFF7D5260)
 
 internal object ResiliaColors {
-    val Background = Color(0xFF0C1820)
+    val Background: Color
+        @Composable get() = colorResource(R.color.resilia_background)
     val Surface = Color(0xFF172935)
     val Outline = Color(0xFF849492)
     val Accent = Color(0xFF56E8D5)
