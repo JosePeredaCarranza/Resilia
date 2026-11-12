@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && useradd --system --create-home resilia
 
 COPY nodo-unmsm/app ./app
+COPY docs/protocols/resilia-packet-v1.schema.json /workspace/docs/protocols/
 USER resilia
 
 EXPOSE 8000

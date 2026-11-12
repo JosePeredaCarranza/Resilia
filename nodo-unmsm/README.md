@@ -31,6 +31,16 @@ Para probar Android en el emulador o por USB, ejecutar `adb reverse tcp:8000 tcp
 
 Las cuentas inactivas, los usuarios inexistentes y las contraseñas erróneas reciben el mismo error. Tras cinco intentos fallidos por usuario en quince minutos, la API devuelve `429`.
 
+## Recepción de mensajes
+
+`POST /v1/messages/batch` acepta lotes JSON del [contrato v1](../docs/protocols/contrato-integracion-v1.md#8-contrato-http-compartido-con-los-backends). Para la primera integración, enviar el token de una cuenta interna con `Authorization: Bearer <token>`.
+
+- `ACCEPTED` y `ALREADY_PRESENT` incluyen `ACK_NODE` después de guardar el mensaje y su evento de recepción.
+- `REJECTED` incluye un motivo por elemento. Si el paquete no contiene un UUID válido, ese resultado se identifica por su posición en el lote.
+- Los mensajes comunitarios sin firma o con clave desconocida se registran como no verificados. La provisión de claves institucionales se mantiene como decisión del contrato.
+
+Compose permite configurar `RESILIA_NODE_ID`, que se devuelve como `receiver_id`.
+
 ## Pruebas
 
 Ejecutar `python -m pip install -r requirements-dev.txt` y `python -m pytest -q` desde esta carpeta.
