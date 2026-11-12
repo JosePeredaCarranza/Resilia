@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--Convertido del logo original raw/login_logo.svg; margen compatible con la máscara del splash.-->
+<vector android:height="288dp" android:viewportHeight="108" android:viewportWidth="108" android:width="288dp" xmlns:android="http://schemas.android.com/apk/res/android">
+  <group android:translateX="18" android:translateY="18">
+    <path android:fillColor="#56E8D5" android:pathData="M6 54L25.5 21L39 42L46.5 30L66 54H6Z" />
+    <path android:fillColor="#8AEA94" android:pathData="M25.5 21L32.1 33L25.5 39L19.5 31.8L25.5 21Z" />
+  </group>
+</vector>
