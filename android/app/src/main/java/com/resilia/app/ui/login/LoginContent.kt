@@ -46,9 +46,9 @@ internal fun LoginHeader(layout: LoginLayout) {
     Image(
         painter = painterResource(R.drawable.login_illustration),
         contentDescription = null,
-        modifier = layout.at(35.5f, 192f, 345f, 331f).clip(RoundedCornerShape(0.dp)),
+        modifier = layout.at(48f, 175f, 314f, 392f).clip(RoundedCornerShape(0.dp)),
         contentScale = ContentScale.Crop,
-        alignment = Alignment.TopCenter,
+        alignment = Alignment.Center,
     )
 }
 
