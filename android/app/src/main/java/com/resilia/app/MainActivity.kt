@@ -13,11 +13,16 @@ import androidx.core.view.WindowCompat
 import com.resilia.app.data.auth.AuthClient
 import com.resilia.app.ui.login.LoginScreen
 import com.resilia.app.ui.login.LoginViewModel
+import com.resilia.app.ui.home.HomeViewModel
+import com.resilia.app.ui.navigation.MainScreens
 import com.resilia.app.ui.theme.RESILIATheme
 
 class MainActivity : ComponentActivity() {
     private val loginViewModel: LoginViewModel by viewModels {
         LoginViewModel.Factory(AuthClient(BuildConfig.AUTH_BASE_URL))
+    }
+    private val homeViewModel: HomeViewModel by viewModels {
+        HomeViewModel.Factory(application as ResiliaApplication)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,13 +40,18 @@ class MainActivity : ComponentActivity() {
                         Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
                     }
                 }
-                LoginScreen(
+                val session = state.session
+                if (session == null) LoginScreen(
                     state = state,
                     onUsernameChange = loginViewModel::updateUsername,
                     onPasswordChange = loginViewModel::updatePassword,
                     onPasswordVisibilityChange = loginViewModel::togglePasswordVisibility,
                     onLogin = loginViewModel::login,
                 )
+                else {
+                    val homeState by homeViewModel.state.collectAsState()
+                    MainScreens(session.user, homeState, homeViewModel::retry)
+                }
             }
         }
     }

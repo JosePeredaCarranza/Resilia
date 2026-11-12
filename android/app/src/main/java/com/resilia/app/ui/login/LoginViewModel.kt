@@ -19,6 +19,7 @@ data class LoginUiState(
     val password: String = "",
     val passwordVisible: Boolean = false,
     val isLoading: Boolean = false,
+    val session: LoginResponse? = null,
 )
 
 class LoginViewModel(
@@ -30,8 +31,7 @@ class LoginViewModel(
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     val messages = messageChannel.receiveAsFlow()
 
-    var session: LoginResponse? = null
-        private set
+    val session: LoginResponse? get() = _state.value.session
 
     fun updateUsername(value: String) = _state.update { it.copy(username = value) }
     fun updatePassword(value: String) = _state.update { it.copy(password = value) }
@@ -49,8 +49,8 @@ class LoginViewModel(
         _state.update { it.copy(isLoading = true) }
         viewModelScope.launch {
             try {
-                session = authenticate(current.username.trim(), current.password)
-                _state.update { it.copy(password = "") }
+                val response = authenticate(current.username.trim(), current.password)
+                _state.update { it.copy(password = "", session = response) }
                 messageChannel.send("Sesión iniciada")
             } catch (error: LoginHttpException) {
                 val message = when (error.statusCode) {

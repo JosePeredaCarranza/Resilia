@@ -1,0 +1,82 @@
+# Inicio, Perfil y navegación Android
+
+Responsable: José Pereda. Seguimiento: #22.
+
+Pantallas de referencia: Figma `246:563` (Avisos oficiales), `210:743`
+(Mis envíos), `210:901` (Alertas cercanas) y `210:425` (Perfil).
+
+## Flujo y organización
+
+- `LoginViewModel` publica la sesión en su estado. Una autenticación correcta
+  abre `MainScreens`; las credenciales y el token permanecen en memoria.
+- `MainScreens` conserva el destino Inicio/Perfil y la pestaña de Inicio ante
+  recreaciones de la actividad. Atrás desde Perfil vuelve a Inicio.
+- `HomeViewModel` observa Room, la conectividad validada por Android y el estado
+  del transporte Nearby compartido por `ResiliaApplication`.
+- `HomeMessageMapper` transforma los datos locales sin depender de Compose.
+- Los componentes visuales reutilizan `AppText`, `SvgImage` y `ResiliaColors`.
+  Los SVG son los originales descargados de Figma, sin modificaciones.
+  La barra inferior usa Inter; su licencia está en `docs/licenses/Inter-OFL.txt`.
+
+Room usa KSP para procesar las entidades Kotlin y generar `ResiliaDatabase_Impl`.
+No hay cambios de esquema ni migraciones en esta entrega.
+
+## Reglas de los datos
+
+- **Mis envíos:** SOS, INCIDENT y CHECK_IN creados en este móvil. La procedencia
+  se obtiene de `received_from`: `storeLocalMessage` lo guarda nulo y
+  `receivePeerPacket` guarda el identificador del peer. No se compara el UUID
+  de la cuenta con `origin_id`, porque representan identidades diferentes.
+- Los envíos propios se ordenan por fecha, conservando el historial expirado.
+  `ACK_PEER`, `ACK_NODE` y `ACK_CENTRAL` se muestran por separado. Los saltos no
+  acreditan entrega y ningún comprobante acredita atención de una emergencia.
+- **Alertas cercanas:** SOS e INCIDENT vigentes recibidos de otros móviles,
+  ordenados por prioridad y fecha. Son cercanos por recepción local en la red;
+  aún no existe un filtro geográfico, radio definido ni posición del usuario.
+  Por ello no se muestran metros o distancias inventadas.
+- **Avisos oficiales:** NOTICE recibidos y vigentes. Todos llevan **No verificado**:
+  la existencia de `signature` no demuestra autenticidad y todavía no hay un
+  verificador con claves autorizadas integrado. No se atribuyen a INDECI,
+  SENAMHI u otra entidad a partir de texto declarado por el emisor.
+- Los rechazados no aparecen. La vigencia se recalcula cada minuto mientras la
+  pantalla está observada. Room notifica inmediatamente inserciones y ACK.
+- No hay mensajes de demostración precargados. Una lista vacía conserva solo
+  la estructura y el título de la pestaña. Los errores de lectura permiten reintentar.
+- **Perfil:** muestra el nombre de usuario y el identificador reales de la
+  cuenta. El identificador se puede copiar. El estado personal solo aparece
+  cuando el reporte propio más reciente es un CHECK_IN vigente; un SOS o
+  INCIDENT posterior impide conservar un antiguo «Estoy bien». No se inventan
+  un nombre personal, un teléfono ni un identificador RSL.
+
+## Integración del resto de pantallas
+
+`MainActions` recibe callbacks opcionales para SOS, Check-in, Reporte de peligro,
+Configuración, Mis datos, Mis reportes, Datos sin conexión, Notificaciones,
+Acerca y detalle de mensaje. Cada integrante conecta su pantalla en ese punto.
+
+Mientras el callback no exista, el control conserva la apariencia de Figma y
+expone estado deshabilitado a accesibilidad. No navega a pantallas ficticias ni
+crea reportes. Esta entrega tampoco inicia Nearby ni solicita permisos nuevos
+de ubicación: esos flujos corresponden a la integración del transporte.
+
+La consulta de avisos del backend y la persistencia de sesión entre reinicios
+completos de la app siguen pendientes. No se habilitan Google ni recuperación
+por correo.
+
+## Verificación
+
+```powershell
+cd android
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
+.\gradlew.bat :app:connectedDebugAndroidTest
+```
+
+`HomeMessageMapperTest` cubre procedencia, vigencia, prioridades, confirmaciones
+independientes y estado personal. `HomeViewModelTest` comprueba error/reintento
+y actualizaciones de conectividad. `HomeFlowTest` usa un servidor HTTP de prueba
+en el puerto 8000, guarda mensajes en Room, recorre las tres pestañas y Perfil,
+y comprueba la recreación de la actividad. Elimina solo sus propios registros.
+
+La prueba de interfaz genera capturas en el directorio externo de archivos de
+la app. Ejecutarla con la URL de autenticación predeterminada, en un emulador de
+prueba sin otro servicio escuchando en el puerto 8000.

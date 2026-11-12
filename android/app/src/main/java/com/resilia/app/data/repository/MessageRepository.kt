@@ -15,6 +15,21 @@ class MessageRepository(
     private val messageDao: MessageDao
 ) {
 
+    fun observeStoredMessages(): Flow<List<StoredMessage>> =
+        messageDao.observeAllMessages().map { entities ->
+            entities.map { entity ->
+                StoredMessage(
+                    message = MessageMapper.toPacket(entity).message,
+                    isLocalOrigin = entity.receivedFrom == null,
+                    status = LocalMessageStatus.valueOf(entity.localStatus),
+                    hopCount = entity.minHopCount,
+                    peerAcknowledgements = entity.ackPeerCount,
+                    acknowledgedByNode = entity.ackNode,
+                    acknowledgedByCentral = entity.ackCentral,
+                )
+            }
+        }
+
     fun observeAllPackets(): Flow<List<ResiliaPacket>> {
         return messageDao.observeAllMessages().map { list ->
             list.map { MessageMapper.toPacket(it) }

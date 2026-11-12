@@ -55,6 +55,7 @@ class LoginViewModelTest {
 
         assertEquals("usuario" to "clave-de-prueba", credentials)
         assertEquals(session, viewModel.session)
+        assertEquals(session, viewModel.state.value.session)
         assertEquals("", viewModel.state.value.password)
         assertFalse(viewModel.state.value.isLoading)
         assertEquals("Sesión iniciada", withTimeout(1_000) { viewModel.messages.first() })
