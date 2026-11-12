@@ -1,0 +1,5 @@
+**
+!nodo-unmsm/app/**
+!nodo-unmsm/requirements.txt
+**/__pycache__/
+**/*.pyc
