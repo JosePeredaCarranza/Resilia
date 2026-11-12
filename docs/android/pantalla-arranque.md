@@ -22,3 +22,17 @@ en pantalla sigue el comportamiento nativo de Android.
 La comprobación principal es visual: cerrar e iniciar la app en el emulador,
 verificar logo y fondo, y comprobar la transición al login. No hay reglas de
 negocio nuevas que requieran pruebas unitarias adicionales.
+
+## Icono de aplicación
+
+Los iconos adaptativos normal y redondo, declarados en `mipmap-anydpi`,
+comparten `ic_launcher_background` e `ic_launcher_foreground`.
+El fondo utiliza `resilia_background` y la figura reutiliza
+`resilia_splash_logo`, con un margen del 5 % para la máscara del launcher.
+No se duplican los trazados del logo.
+
+La capa `monochrome` reutiliza la misma figura para los iconos temáticos.
+Android aplica el color del tema cuando el usuario activa esa opción.
+
+La comprobación del icono se realiza instalando el APK actualizado y
+revisando RESILIA en el menú de aplicaciones del emulador.
