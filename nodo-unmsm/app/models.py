@@ -1,6 +1,8 @@
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, String
+from typing import Any
+
+from sqlalchemy import JSON, Boolean, ForeignKey, Index, Integer, LargeBinary, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -31,3 +33,24 @@ class LoginFailure(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     principal_hash: Mapped[str] = mapped_column(String(64))
     happened_at: Mapped[int] = mapped_column(Integer)
+
+
+class ReceivedMessage(Base):
+    __tablename__ = "received_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    message: Mapped[dict[str, Any]] = mapped_column(JSON)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    canonical_content: Mapped[bytes] = mapped_column(LargeBinary)
+    authenticity: Mapped[str] = mapped_column(String(16))
+
+
+class MessageReception(Base):
+    __tablename__ = "message_receptions"
+
+    receipt_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    message_id: Mapped[str] = mapped_column(ForeignKey("received_messages.id"), index=True)
+    batch_id: Mapped[str] = mapped_column(String(36))
+    sender_id: Mapped[str] = mapped_column(String(128))
+    hop_count: Mapped[int] = mapped_column(Integer)
+    accepted_at: Mapped[str] = mapped_column(String(20))

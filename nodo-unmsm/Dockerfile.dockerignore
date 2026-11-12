@@ -3,3 +3,4 @@
 !nodo-unmsm/requirements.txt
 **/__pycache__/
 **/*.pyc
+!docs/protocols/resilia-packet-v1.schema.json
