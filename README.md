@@ -2,309 +2,117 @@
 
 **Sistema distribuido de comunicación y coordinación de emergencias para la Universidad Nacional Mayor de San Marcos (UNMSM).**
 
-RESILIA es un sistema de comunicación distribuida orientado a mantener el intercambio de información durante situaciones de emergencia, incluso cuando la conectividad a Internet sea limitada o inexistente.
+RESILIA integra una aplicación Android con almacenamiento local y comunicación P2P mediante Nearby Connections, un nodo universitario, un servidor central externo y un centro de comando web. Su objetivo es intercambiar y coordinar información incluso cuando no hay Internet.
 
-El sistema integra una aplicación Android con comunicación P2P mediante **Nearby Connections**, un **Nodo RESILIA** para la coordinación universitaria y un **servidor central externo** para la consolidación y consulta de información.
+## Estado y plan de cierre
 
-Este repositorio contiene el código fuente, la configuración y la documentación técnica del proyecto.
+La base Android, los modelos de mensajes, Room, los módulos de Nearby y motor P2P, el login por usuario y contraseña, Inicio/Perfil, la recepción persistente de lotes en el nodo y una primera web están implementados. Falta completar las integraciones reales, los servicios y las comprobaciones del MVP.
 
-## 1. Objetivo inicial
+El **[plan de cierre e integración](docs/plan-cierre-proyecto.md)** reúne:
 
-La primera etapa del desarrollo estará enfocada en implementar y validar la comunicación distribuida entre dispositivos Android.
+- Trabajo pendiente de los seis integrantes, con entregables y dependencias.
+- Correcciones de los features publicados, asignadas a sus autores originales.
+- Resultados de la revisión del 14 de noviembre de 2026 y sus límites.
+- Orden de implementación, contenido de los sprints, decisiones pendientes y criterios de aceptación.
+- Pruebas, documentación, despliegue y demostración final.
 
-El objetivo principal es demostrar el intercambio y la retransmisión de mensajes entre múltiples dispositivos mediante **Nearby Connections y Store-and-Forward**, utilizando persistencia local y mecanismos de deduplicación.
+**El reparto de interfaces móviles y web ya realizado por José se conserva.** El plan distribuye lógica, backend, integración, pruebas y despliegue; las correcciones siguen a cargo de quien implementó cada feature.
 
-Posteriormente, se integrarán el Nodo RESILIA universitario, el servidor externo y los demás componentes del sistema.
+La demostración principal del MVP será: **SOS creado offline → móviles intermediarios → nodo universitario → web → sincronización central al recuperar Internet → comprobante o aviso de retorno al móvil**.
 
-Los requisitos funcionales, no funcionales y especificaciones detalladas se encuentran en la documentación correspondiente.
+Un módulo integrado mediante PR puede seguir pendiente de validación conjunta. Los acuses `ACK_PEER`, `ACK_NODE` y `ACK_CENTRAL` son independientes y no equivalen a atención de la emergencia.
 
-## 2. Organización del equipo
+## Equipo y responsabilidades técnicas
 
-|Integrante|Trabajo técnico principal|Primer entregable verificable|
-|---|---|---|
-|**José Pereda**|Base de la aplicación Android (Kotlin, Jetpack Compose y MVVM), contratos compartidos y coordinación de integración. Posteriormente, integración Android ↔ Nodo RESILIA.|Proyecto Android ejecutable y modelo inicial de mensajes compartido. Seguimiento de integración y desarrollo del backend del Nodo RESILIA. Servicio local de recepción de mensajes y seguimiento de tareas de integración.|
-|**Renzo Ccente**|Protocolo de comunicación P2P, deduplicación, prioridades, TTL, confirmaciones y Store-and-Forward.|Implementación de la lógica de intercambio y retransmisión de mensajes con sus respectivas pruebas.|
-|**Arnol**|Transporte mediante Nearby Connections: descubrimiento, conexión, envío y recepción de datos.|Comunicación funcional entre dispositivos Android sin Internet.|
-|**Erick**|Desarrollo de interfaces Android con Kotlin y Jetpack Compose.|Interfaces funcionales para la creación y visualización de mensajes.|
-|**Robert Erick Paredes**|Persistencia Android mediante Room/SQLite: entidades, DAO, consultas, índices y transacciones.|Almacenamiento y recuperación de mensajes con pruebas de persistencia y deduplicación.|
-|**Romeo Trujillo**|Desarrollo del centro de comando web e integración con las API correspondientes.|Interfaz web funcional y conexión con el backend.|
+| Integrante | Trabajo técnico pendiente |
+|---|---|
+| José Pereda | Sesión móvil, consultas y actualizaciones del nodo, servicios de sesión web y cola persistente nodo/central. Correcciones de sus features de autenticación y nodo. |
+| Renzo Ccente | Motor y puertos P2P, propagación, integración con persistencia y datos de trazabilidad web. Correcciones de su motor. |
+| Arnol | Transporte Nearby, adaptador asíncrono, conectividad y sincronización HTTP móvil. Correcciones de su transporte. |
+| Erick | Casos de uso de creación local, validaciones, preferencias, confianza móvil y pruebas offline. Sus interfaces mantienen el reparto existente. |
+| Robert Paredes | Correcciones y adaptador persistente de su feature Room; servidor central, confianza, API operativa y recuperación de datos. |
+| Romeo Trujillo | Correcciones de su centro de comando, servicios de integración web/API, despliegue y entrega reproducible. |
 
-Las responsabilidades principales no impiden que los integrantes colaboren en otros componentes cuando sea necesario.
+Cada integrante implementa, prueba y documenta su componente. El [plan completo](docs/plan-cierre-proyecto.md) distingue las correcciones prioritarias del desarrollo nuevo y asigna las responsabilidades de cada enlace.
 
-Cada integrante será responsable de implementar, probar y documentar las funcionalidades que desarrolle.
+## Estructura
 
-## 3. Estructura del repositorio
-
-El repositorio se organizará por componentes para facilitar el desarrollo independiente, la integración y el mantenimiento.
-
-```
-RESILIA/
-├── android/             # Aplicación Android y comunicación P2P
-├── nodo-unmsm/          # Backend local de la UNMSM
-├── servidor-externo/    # Backend central externo
-├── docs/                # Documentación técnica
+```text
+Resilia/
+├── android/               # Aplicación Android, persistencia y comunicación P2P
+├── nodo-unmsm/            # Backend local universitario
+├── servidor-externo/      # Backend central externo, pendiente de implementación
+├── centro-comando-web/    # Centro de comando web
+├── docs/                  # Plan, contratos, documentación e histórico
 └── README.md
 ```
 
-Las carpetas y módulos internos se organizarán según las responsabilidades de cada componente.
+## Tecnologías
 
-### 3.1. Tecnologías del proyecto
-
-|Componente|Tecnologías|
+| Componente | Tecnologías del proyecto |
 |---|---|
-|**Aplicación Android**|Kotlin, Jetpack Compose y MVVM|
-|**Comunicación P2P**|Google Nearby Connections|
-|**Persistencia móvil**|Room sobre SQLite|
-|**Cliente HTTP Android**|Retrofit y OkHttp|
-|**Nodo RESILIA UNMSM**|Python, FastAPI y Uvicorn|
-|**Base de datos universitaria**|PostgreSQL|
-|**Servidor central externo**|Python, FastAPI y Uvicorn|
-|**Base de datos externa**|PostgreSQL|
-|**Centro de comando web**|React y TypeScript|
-|**Comunicación con los backends**|API REST y JSON|
-|**Despliegue de servicios**|Linux, Docker y Docker Compose|
-|**Pruebas**|JUnit para Android y pytest para backend|
+| Android | Kotlin, Jetpack Compose y MVVM |
+| Comunicación P2P | Google Nearby Connections |
+| Persistencia móvil | Room sobre SQLite |
+| Cliente HTTP Android | Retrofit y OkHttp, conforme a los contratos adoptados; el login actual utiliza OkHttp |
+| Nodo y servidor central | Python, FastAPI y Uvicorn |
+| Bases de datos de los servicios | PostgreSQL |
+| Centro de comando | React, TypeScript y Vite |
+| Comunicación con servicios | API REST y JSON |
+| Despliegue | Linux, Docker y Docker Compose |
+| Pruebas | JUnit/Android instrumentado, pytest y verificaciones de web |
 
-Las tecnologías seleccionadas deberán mantenerse consistentes entre componentes. Cualquier cambio que afecte la integración deberá coordinarse previamente y documentarse.
+Las tecnologías deben mantenerse consistentes. Los cambios que afecten la integración se acuerdan y documentan antes de introducir implementaciones incompatibles.
 
-## 4. Reglas de trabajo en GitHub
+## Flujo de trabajo
 
-1. `**main**` **es la rama estable.** No se permiten cambios directos a `main`.
-    
-2. **Una tarea, una rama temporal.** Utilizar nombres descriptivos según la funcionalidad, como `feature/sos-local`, `feature/nearby-transfer`, `feature/room-messages`, `fix/deduplicacion` o `docs/protocolo-p2p`.
-    
-3. **No crear ramas permanentes por persona.** Las ramas se crean a partir de `main` actualizado y se eliminan después de integrar su tarea.
-    
-4. **Registrar la tarea antes de programar.** Cada GitHub Issue deberá incluir responsable, descripción, objetivo y criterio de aceptación.
-    
-5. **Todo cambio deberá realizarse mediante Pull Request (PR).** Se deberá describir qué se modificó, cómo se verificó y vincular el Issue correspondiente.
-    
-6. **Solicitar revisión a otro integrante.** Cada PR deberá contar con al menos una aprobación de una persona distinta al autor antes de integrarse a `main`.
-    
-7. **No integrar código que no compile o rompa pruebas existentes.** Las verificaciones automáticas, cuando estén configuradas, deberán completarse correctamente.
-    
-8. **No subir credenciales, tokens, claves privadas ni información personal real.** Se deberá utilizar `.gitignore` para excluir archivos locales y sensibles.
-    
-9. **Evitar cambios ajenos a la tarea.** Cada PR deberá concentrarse en una funcionalidad o modificación específica.
-    
-10. **No borrar ni reescribir** `**main**`**.** Las correcciones deberán realizarse mediante ramas y Pull Requests.
-    
-11. **Incluir pruebas por funcionalidad.** Los cambios que incorporen o modifiquen lógica de negocio deberán incluir o actualizar las pruebas correspondientes. Las excepciones deberán justificarse en el PR.
-    
-12. **Actualizar la documentación cuando corresponda.** Los cambios que afecten contratos, arquitectura o comportamiento de componentes deberán acompañarse de las actualizaciones correspondientes.
-    
+1. **`main` es la rama estable.** Los cambios se integran mediante PR; no se realizan cambios directos.
+2. **Una tarea, una rama temporal** desde `main` actualizado: `feature/...`, `fix/...` o `docs/...`. No se crean ramas permanentes por persona.
+3. Registrar una Issue con responsable, descripción, objetivo y criterio de aceptación antes de programar.
+4. Cada PR describe el cambio, su validación y la Issue correspondiente. Debe concentrarse en una tarea y evitar cambios ajenos.
+5. Cada PR requiere al menos una aprobación de otro integrante antes de integrarse. El autor no aprueba su propio trabajo.
+6. No integrar código que no compile o rompa pruebas existentes. Las verificaciones automáticas, cuando estén configuradas, deben pasar.
+7. Toda lógica de negocio nueva o modificada incorpora o actualiza sus pruebas; las excepciones se justifican en el PR.
+8. Las correcciones de un feature las realiza su autor original y prueban también el límite con el módulo vecino cuando corresponda.
+9. No subir credenciales, tokens, claves privadas ni datos personales reales. Los archivos locales sensibles se excluyen mediante `.gitignore`.
+10. No borrar ni reescribir `main`. Actualizar la documentación cuando cambien contratos, arquitectura o comportamiento.
+11. Eliminar la rama temporal después de integrar su tarea. Las dependencias entre tareas deben quedar explícitas.
 
-### 4.1. Modularidad y organización del código
+Ejemplo de inicio de tarea:
 
-Todo el código deberá mantener una estructura **modular, legible, reutilizable, escalable y mantenible**.
-
-Se evitará concentrar múltiples responsabilidades en archivos excesivamente extensos que dificulten la comprensión, revisión y mantenimiento del proyecto.
-
-Se establecen los siguientes criterios:
-
-- **Hasta 300 líneas por archivo:** tamaño recomendado.
-    
-- **Entre 301 y 500 líneas:** revisar si existen responsabilidades que puedan separarse.
-    
-- **Más de 500 líneas:** refactorizar o justificar técnicamente su extensión durante la revisión del PR.
-    
-- **Archivos de miles de líneas:** no se aceptarán cuando puedan dividirse en componentes con responsabilidades independientes.
-    
-
-Estos límites son referencias para el código escrito manualmente. Los archivos generados automáticamente y otros casos técnicamente justificados podrán considerarse excepciones.
-
-Además, se deberá:
-
-1. Aplicar el principio de responsabilidad única a clases y componentes.
-    
-2. Separar interfaz de usuario, lógica de negocio, persistencia y comunicación.
-    
-3. Evitar funciones excesivamente extensas y código duplicado.
-    
-4. Utilizar nombres descriptivos para archivos, clases, funciones y variables.
-    
-5. Organizar el código en paquetes y carpetas según su responsabilidad.
-    
-6. Priorizar componentes reutilizables y fáciles de probar.
-    
-7. Evitar dependencias innecesarias entre módulos.
-    
-8. Mantener separados los modelos de dominio, persistencia y transporte cuando sus responsabilidades sean diferentes.
-    
-9. Organizar las pruebas por módulo, clase o componente, manteniendo una estructura equivalente a la del código fuente.
-    
-
-**Las pruebas no deberán concentrarse en un único archivo.** Cada conjunto de pruebas deberá evaluar responsabilidades específicas, permitiendo ejecutarlas y mantenerlas de forma independiente.
-
-En Android:
-
-- `src/test/`: pruebas unitarias locales.
-    
-- `src/androidTest/`: pruebas instrumentadas que requieren el entorno Android.
-    
-
-Ejemplo de organización:
-
-```
-android/app/src/
-├── test/java/.../
-│   ├── p2p/
-│   │   ├── MessageTransferTest.kt
-│   │   ├── DeduplicationTest.kt
-│   │   └── StoreAndForwardTest.kt
-│   ├── data/
-│   │   └── MessageRepositoryTest.kt
-│   └── ui/
-│       └── SosViewModelTest.kt
-│
-└── androidTest/java/.../
-    └── data/
-        └── MessageDaoTest.kt
-```
-
-En los servicios backend, las pruebas se organizarán por módulo funcional dentro de los directorios `tests/`, utilizando pytest.
-
-**El objetivo no es reducir líneas artificialmente, sino mantener una estructura clara que facilite la colaboración, revisión, escalabilidad y mantenimiento del proyecto.**
-
-### 4.2. Flujo básico de una tarea
-
-```
+```sh
 git checkout main
-git pull origin main
+git pull --ff-only origin main
 git checkout -b feature/sos-local
-
-# Programar, probar y registrar cambios.
-git add .
-git commit -m "feat(android): crear SOS local"
-git push -u origin feature/sos-local
 ```
 
-Después, abrir un **Pull Request hacia** `**main**`, solicitar una revisión e integrar cuando el cambio esté aprobado.
+Los commits usan `feat`, `fix`, `refactor`, `test`, `docs` o `chore`, con componente y descripción concreta; por ejemplo: `fix(p2p): evitar doble incremento de saltos`.
 
-### 4.3. Convenciones de commits
+## Mantenibilidad y pruebas
 
-Los mensajes de commit deberán describir de manera clara los cambios realizados.
+- Separar interfaz, lógica de negocio, persistencia y comunicación. Mantener modelos separados cuando sus responsabilidades sean distintas.
+- Usar nombres descriptivos, funciones pequeñas, componentes reutilizables y dependencias necesarias. Evitar duplicación y múltiples responsabilidades en un archivo.
+- Hasta 300 líneas por archivo es lo recomendado; entre 301 y 500 se revisa su separación; más de 500 exige refactorización o justificación técnica. Los archivos generados pueden tener excepciones justificadas. Los archivos de miles de líneas no se aceptan si pueden dividirse por responsabilidades.
+- Mantener recursos gráficos y colores compartidos fuera de las pantallas, respetando los diseños y recursos proporcionados. No inventar pantallas ni recursos para cubrir faltantes sin acuerdo.
+- Organizar las pruebas por módulo y responsabilidad, sin concentrarlas en un único archivo. Android usa `src/test/` y `src/androidTest/`; backend, sus directorios `tests/`.
+- Verificar interfaces de integración con almacenamiento y transporte reales. Los mocks, las capturas y la documentación son complementos de las pruebas funcionales pertinentes.
 
-Se utilizarán los siguientes prefijos:
+## Documentación
 
-|Prefijo|Uso|
-|---|---|
-|`feat`|Nueva funcionalidad|
-|`fix`|Corrección de errores|
-|`refactor`|Reorganización del código sin modificar su comportamiento|
-|`test`|Incorporación o actualización de pruebas|
-|`docs`|Modificaciones de documentación|
-|`chore`|Configuración y mantenimiento|
+El [índice de documentación](docs/README.md) enlaza los documentos vigentes por componente. La documentación técnica se mantiene en Markdown dentro de `docs/`, con nombres en minúsculas separados por guiones, enlaces relativos y estado explícito de implementación/propuesta/decisión pendiente.
 
-Ejemplos:
+El [contrato v1](docs/protocols/contrato-integracion-v1.md) y su [esquema JSON](docs/protocols/resilia-packet-v1.schema.json) están actualmente en `docs/protocols/`. El contrato sigue marcado como propuesta: sus decisiones técnicas pendientes no se consideran aprobadas por publicar el plan.
 
-```
-feat(android): implementar creación de SOS
-feat(p2p): agregar descubrimiento de dispositivos
-fix(p2p): corregir deduplicación por UUID
-refactor(android): separar lógica de transferencia
-test(data): agregar pruebas del repositorio de mensajes
-docs(protocol): actualizar contrato de mensajes
-```
+José, Renzo, Arnol y Robert participan en la revisión del contrato compartido. Los cambios se coordinan con todos los componentes afectados y se documentan antes o en el mismo PR que modifica la implementación, con pruebas de interoperabilidad Android/Python cuando corresponda.
 
-## 5. Orden de implementación
+Se mantiene una referencia vigente por especificación y se actualiza el índice al añadir documentos. Los diagramas técnicos pueden expresarse con Mermaid cuando ayuden a entender la arquitectura.
 
-|Etapa|Objetivo|Responsables principales|
-|---|---|---|
-|**1. Aplicación Android**|Implementar la base móvil, almacenamiento local y comunicación P2P entre dispositivos.|José, Renzo, Arnol, Erick y Robert Erick.|
-|**2. Nodo RESILIA UNMSM**|Implementar el backend universitario y su integración con Android y el centro de comando.|José, Brayan y Romeo.|
-|**3. Servidor central externo**|Implementar el backend externo y la sincronización con los demás componentes.|José y Brayan, con apoyo de Renzo.|
-|**4. Integración y validación**|Completar las funcionalidades restantes, realizar pruebas de integración, seguridad, rendimiento y recuperación.|Equipo completo.|
+## Criterio de cierre
 
-Las etapas definen las prioridades generales del desarrollo. Las tareas independientes podrán realizarse en paralelo cuando sus dependencias estén definidas.
+Una tarea se considera terminada cuando cumple su aceptación, pasa sus verificaciones, actualiza la documentación pertinente y está integrada mediante un PR aprobado. Una integración debe demostrar comunicación entre sus componentes; configuración y despliegue deben permitir repetir la instalación; seguridad, rendimiento y recuperación incluyen la evidencia aplicable.
 
-Cada etapa deberá contar con criterios de aceptación y pruebas verificables antes de considerarse completada.
+El cierre del MVP requiere APK instalable, web de producción, nodo y central configurables, persistencia y sincronización probadas, manuales, informe y demostración conjunta. Los criterios detallados están en el [plan de cierre](docs/plan-cierre-proyecto.md).
 
-## 6. Documentación del proyecto
+## Histórico
 
-Toda la documentación técnica de RESILIA deberá mantenerse en archivos **Markdown (**`**.md**`**)**, organizados dentro de la carpeta `docs/`.
-
-La documentación deberá permitir comprender la arquitectura, las decisiones técnicas, los contratos y los componentes del sistema sin depender de explicaciones informales.
-
-### 6.1. Ubicación y estructura
-
-```
-docs/
-├── README.md                # Índice general de documentación
-│
-├── arquitectura/            # Arquitectura y diagramas
-│
-├── protocolos/              # Contratos y protocolos de comunicación
-│
-├── android/                 # Aplicación móvil
-│
-├── nodo-unmsm/              # Backend universitario
-│
-├── servidor-externo/        # Backend externo
-│
-└── pruebas/                 # Planes y resultados de pruebas
-```
-
-### 6.2. Dónde encontrar la documentación
-
-El archivo `**docs/README.md**` **será el índice principal de documentación**.
-
-Deberá contener enlaces relativos a los documentos disponibles, organizados por componente o tema.
-
-El `README.md` de la raíz del repositorio será el punto de entrada general del proyecto e incluirá un enlace hacia dicho índice.
-
-### 6.3. Reglas de documentación
-
-1. **Formato:** utilizar Markdown (`.md`) para la documentación técnica.
-    
-2. **Ubicación:** guardar cada documento en la carpeta correspondiente.
-    
-3. **Nombres descriptivos:** utilizar nombres en minúsculas, separados por guiones, como `protocolo-p2p.md` o `estructura-mensajes.md`.
-    
-4. **Índice actualizado:** registrar los nuevos documentos en `docs/README.md`.
-    
-5. **Actualización:** modificar la documentación cuando cambie el comportamiento, la arquitectura o los contratos de un componente.
-    
-6. **Diagramas:** utilizar preferentemente Mermaid para representar arquitecturas, flujos y secuencias.
-    
-7. **Evitar duplicados:** mantener una única referencia vigente para cada especificación técnica.
-    
-8. **Revisión:** gestionar los cambios de documentación mediante ramas y Pull Requests.
-    
-9. **Claridad:** redactar contenido preciso, organizado y sin información redundante.
-    
-10. **Estado:** distinguir entre funcionalidades implementadas, propuestas y decisiones pendientes.
-    
-
-### 6.4. Contratos de integración
-
-Los contratos compartidos entre componentes deberán mantenerse en `docs/protocolos/`.
-
-Las especificaciones deberán definir los formatos, estructuras y reglas de interoperabilidad necesarios para que los distintos componentes puedan comunicarse correctamente.
-
-José, Renzo, Arnol y Robert Erick cuentan con una propuesta inicial de contrato ya elaborada. Cualquier cambio, ajuste o revisión deberá ser comunicado oportunamente a todos los involucrados para su conocimiento y validación.
-
-Los contratos deberán ser independientes del lenguaje de programación utilizado y mantenerse compatibles entre Android y los servicios backend.
-
-Cualquier modificación de un contrato compartido deberá coordinarse con los responsables de los componentes afectados y documentarse antes o en el mismo Pull Request que modifica su implementación.
-
-## 7. Criterios para completar tareas
-
-Una tarea se considerará **terminada** cuando cumpla sus criterios de aceptación, cuente con las pruebas o verificaciones correspondientes y haya sido integrada mediante un Pull Request aprobado.
-
-Según el tipo de tarea:
-
-- **Implementación:** deberá incluir código funcional y las pruebas correspondientes.
-    
-- **Documentación y arquitectura:** deberá contar con documentos revisados, actualizados y ubicados correctamente.
-    
-- **Configuración:** deberá demostrar que el entorno o herramienta configurada funciona.
-    
-- **Integración:** deberá verificar la comunicación entre los componentes involucrados.
-    
-- **Seguridad y rendimiento:** deberá incluir los resultados de las pruebas aplicables.
-    
-
-Las funcionalidades deberán validarse mediante pruebas ejecutables. La documentación y las capturas podrán utilizarse como evidencia complementaria, pero no sustituirán las pruebas requeridas.
-
-Todo cambio integrado deberá respetar las reglas de calidad, modularidad, documentación y revisión establecidas en este repositorio.
+El [README anterior al plan de cierre](docs/historico/readme-2026-11-14.md) se conserva íntegro para consultar la organización inicial y sus reglas originales. Las responsabilidades vigentes se consultan en este README y en el plan.
