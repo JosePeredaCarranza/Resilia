@@ -3,6 +3,7 @@ package com.resilia.app.data.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -19,7 +20,7 @@ data class AuthUser(val id: String, val username: String, val role: String)
 data class LoginResponse(
     val access_token: String,
     val token_type: String,
-    val expires_in: Int,
+    val expires_in: Int? = null,
     val user: AuthUser,
 )
 
@@ -27,6 +28,9 @@ data class LoginResponse(
 private data class LoginRequest(val username: String, val password: String)
 
 class LoginHttpException(val statusCode: Int) : IOException()
+
+class InvalidLoginResponseException(cause: Throwable? = null) :
+    IOException("Respuesta de inicio de sesión inválida", cause)
 
 class AuthClient(
     private val baseUrl: String,
@@ -46,8 +50,31 @@ class AuthClient(
             .build()
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw LoginHttpException(response.code)
-            val responseBody = response.body?.string() ?: throw IOException("Respuesta vacía")
-            json.decodeFromString<LoginResponse>(responseBody)
+            decodeSession(response.body?.string())
+        }
+    }
+
+    private fun decodeSession(body: String?): LoginResponse {
+        if (body == null) throw InvalidLoginResponseException()
+        val session = try {
+            json.decodeFromString<LoginResponse>(body)
+        } catch (error: SerializationException) {
+            throw InvalidLoginResponseException(error)
+        }
+        if (!session.hasValidCredentials()) {
+            throw InvalidLoginResponseException()
+        }
+        return session
+    }
+
+    suspend fun logout(token: String) = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(baseUrl.trimEnd('/') + "/v1/auth/logout")
+            .header("Authorization", "Bearer $token")
+            .post("".toRequestBody(mediaType))
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw LoginHttpException(response.code)
         }
     }
 }

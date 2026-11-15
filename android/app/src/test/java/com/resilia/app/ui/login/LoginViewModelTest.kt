@@ -1,13 +1,22 @@
 package com.resilia.app.ui.login
 
 import com.resilia.app.data.auth.AuthUser
+import com.resilia.app.data.auth.InvalidLoginResponseException
 import com.resilia.app.data.auth.LoginHttpException
 import com.resilia.app.data.auth.LoginResponse
+import com.resilia.app.data.auth.MemorySessionStore
+import com.resilia.app.data.auth.SessionRepository
+import com.resilia.app.data.auth.SessionState
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -28,7 +37,7 @@ class LoginViewModelTest {
     private val session = LoginResponse(
         access_token = "token-de-prueba",
         token_type = "bearer",
-        expires_in = 3600,
+        expires_in = null,
         user = AuthUser(id = "1", username = "usuario", role = "UNIVERSITY_USER"),
     )
 
@@ -77,6 +86,70 @@ class LoginViewModelTest {
     }
 
     @Test
+    fun invalidResponseShowsExistingErrorWithoutAcceptingSession() = runTest(dispatcher) {
+        val viewModel = loginViewModel { _, _ -> throw InvalidLoginResponseException() }
+
+        viewModel.login()
+        advanceUntilIdle()
+
+        assertNull(viewModel.session)
+        assertFalse(viewModel.state.value.isLoading)
+        assertEquals(
+            "No se pudo iniciar sesión",
+            withTimeout(1_000) { viewModel.messages.first() },
+        )
+    }
+
+    @Test
+    fun connectionFailureKeepsExistingNetworkMessage() = runTest(dispatcher) {
+        val viewModel = loginViewModel { _, _ -> throw IOException("Fallo de prueba") }
+
+        viewModel.login()
+        advanceUntilIdle()
+
+        assertNull(viewModel.session)
+        assertFalse(viewModel.state.value.isLoading)
+        assertEquals(
+            "No se pudo conectar con el Nodo UNMSM",
+            withTimeout(1_000) { viewModel.messages.first() },
+        )
+    }
+
+    @Test
+    fun rateLimitAndServerErrorsKeepExistingMessages() = runTest(dispatcher) {
+        val errors = listOf(
+            429 to "Demasiados intentos. Intenta más tarde",
+            500 to "No se pudo iniciar sesión",
+        )
+        for ((statusCode, message) in errors) {
+            val viewModel = loginViewModel { _, _ -> throw LoginHttpException(statusCode) }
+
+            viewModel.login()
+            advanceUntilIdle()
+
+            assertNull(viewModel.session)
+            assertFalse(viewModel.state.value.isLoading)
+            assertEquals(message, withTimeout(1_000) { viewModel.messages.first() })
+        }
+    }
+
+    @Test
+    fun cancellationEndsLoadingWithoutShowingAuthenticationError() = runTest(dispatcher) {
+        val viewModel = loginViewModel { _, _ -> throw CancellationException("Cancelación de prueba") }
+        val messages = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.messages.collect { messages.add(it) }
+        }
+
+        viewModel.login()
+        advanceUntilIdle()
+
+        assertNull(viewModel.session)
+        assertFalse(viewModel.state.value.isLoading)
+        assertTrue(messages.isEmpty())
+    }
+
+    @Test
     fun repeatedLoginWhileLoadingSendsOneRequest() = runTest(dispatcher) {
         var requests = 0
         val viewModel = loginViewModel { _, _ ->
@@ -99,10 +172,59 @@ class LoginViewModelTest {
         assertFalse(viewModel.state.value.isLoading)
     }
 
-    private fun loginViewModel(
+    @Test
+    fun savedSessionIsRestoredWithoutAuthenticatingAgain() = runTest(dispatcher) {
+        val store = MemorySessionStore(SessionState(session))
+        val repository = SessionRepository(store, { _, _ -> error("La restauración no usa la red") }, {})
+        val first = LoginViewModel(repository)
+        runCurrent()
+        val recreated = LoginViewModel(SessionRepository(store, { _, _ -> error("Sin red") }, {}))
+        runCurrent()
+
+        assertEquals(session, first.session)
+        assertEquals(session, recreated.session)
+        assertFalse(recreated.state.value.isRestoringSession)
+    }
+
+    @Test
+    fun voluntaryLogoutWorksOfflineAndRetainsPendingRevocation() = runTest(dispatcher) {
+        val store = MemorySessionStore(SessionState(session))
+        val repository = SessionRepository(store, { _, _ -> session }, { throw IOException("Sin red") })
+        val viewModel = LoginViewModel(repository)
+        runCurrent()
+
+        viewModel.logout()
+        advanceUntilIdle()
+
+        assertNull(viewModel.session)
+        assertNull(store.state.session)
+        assertEquals(listOf(session.access_token), store.state.pendingRevocations)
+        assertFalse(viewModel.state.value.isRestoringSession)
+    }
+
+    @Test
+    fun loginDoesNotAcceptSessionWhenSavingFails() = runTest(dispatcher) {
+        val store = MemorySessionStore().apply { failWrites = true }
+        val viewModel = LoginViewModel(SessionRepository(store, { _, _ -> session }, {}))
+        runCurrent()
+        viewModel.updateUsername("usuario")
+        viewModel.updatePassword("clave")
+
+        viewModel.login()
+        advanceUntilIdle()
+
+        assertNull(viewModel.session)
+        assertFalse(viewModel.state.value.isLoading)
+        assertEquals("No se pudo guardar la sesión", withTimeout(1_000) { viewModel.messages.first() })
+    }
+
+    private fun TestScope.loginViewModel(
         authenticate: suspend (String, String) -> LoginResponse,
-    ): LoginViewModel = LoginViewModel(authenticate).apply {
-        updateUsername(" usuario ")
-        updatePassword("clave-de-prueba")
+    ): LoginViewModel {
+        val viewModel = LoginViewModel(SessionRepository(MemorySessionStore(), authenticate, {}))
+        runCurrent()
+        viewModel.updateUsername(" usuario ")
+        viewModel.updatePassword("clave-de-prueba")
+        return viewModel
     }
 }

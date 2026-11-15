@@ -15,6 +15,7 @@
 - [Transporte Nearby](android/transporte-nearby.md).
 - [Motor P2P](p2p/motor-p2p.md).
 - [Inicio y Perfil](android/inicio-perfil.md).
+- [Autenticación móvil y manejo de respuestas](android/autenticacion.md).
 - [Arranque e icono](android/pantalla-arranque.md).
 
 ## Servicios y web

@@ -26,6 +26,7 @@ services:
       <<: *postgres-environment
       RESILIA_DATABASE_HOST: db
       RESILIA_NODE_ID: ${RESILIA_NODE_ID:-resilia-unmsm-01}
+      RESILIA_CORS_ORIGINS: ${RESILIA_CORS_ORIGINS:-}
     ports:
       - "127.0.0.1:${RESILIA_HTTP_PORT:-8000}:8000"
     healthcheck:

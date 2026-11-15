@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +55,12 @@ fun ProfileScreen(user: AuthUser, condition: String?, actions: MainActions) {
             ProfileMenuRow(R.raw.profile_notifications, "Notificaciones", "Alertas y confirmaciones", actions.onNotifications)
             Spacer(Modifier.height(9.dp))
             ProfileMenuRow(R.raw.profile_info, "Acerca de RESILIA", "Versión, licencias y ayuda", actions.onAbout)
+            actions.onLogout?.let { onLogout ->
+                Spacer(Modifier.height(9.dp))
+                TextButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    AppText("Cerrar sesión", 13f, color = ResiliaColors.Danger, weight = FontWeight.Medium)
+                }
+            }
             Spacer(Modifier.height(17.dp))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically,

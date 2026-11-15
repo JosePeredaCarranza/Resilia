@@ -9,6 +9,7 @@ from app.database import Base, get_db
 from app.main import create_app
 from app.models import AuthSession, User
 from app.security import hash_password, hash_token
+from app.revoke_sessions import revoke_user_sessions
 
 
 @pytest.fixture
@@ -54,13 +55,21 @@ def test_login_me_and_logout(setup):
     assert response.status_code == 200
     token = response.json()["access_token"]
     assert response.json()["user"]["role"] == "UNIVERSITY_USER"
+    assert response.json()["expires_in"] is None
     with local_session() as db:
         assert db.get(AuthSession, hash_token(token)) is not None
 
     headers = {"Authorization": f"Bearer {token}"}
     assert client.get("/v1/auth/me", headers=headers).json()["username"] == "usuario@unmsm.edu.pe"
     assert client.post("/v1/auth/logout", headers=headers).status_code == 204
+    assert client.post("/v1/auth/logout", headers=headers).status_code == 204
     assert client.get("/v1/auth/me", headers=headers).status_code == 401
+
+
+def test_logout_requires_bearer_but_does_not_reveal_token_existence(setup):
+    client, _ = setup
+    assert client.post("/v1/auth/logout").status_code == 401
+    assert client.post("/v1/auth/logout", headers={"Authorization": "Bearer token-ya-revocado"}).status_code == 204
 
 
 def test_invalid_and_inactive_accounts_have_same_response(setup):
@@ -73,7 +82,7 @@ def test_invalid_and_inactive_accounts_have_same_response(setup):
     assert len({response.json()["detail"] for response in responses}) == 1
 
 
-def test_rate_limit_and_expired_token(setup):
+def test_login_rate_limit(setup):
     client, local_session = setup
     for _ in range(5):
         assert client.post("/v1/auth/login", json={
@@ -85,13 +94,37 @@ def test_rate_limit_and_expired_token(setup):
         "password": "incorrecta",
     }).status_code == 429
 
+
+def test_session_survives_long_inactivity(setup, monkeypatch):
+    client, _ = setup
     response = client.post("/v1/auth/login", json={
         "username": "usuario@unmsm.edu.pe",
         "password": "clave-segura-de-prueba",
     })
     token = response.json()["access_token"]
+    future = time.time() + 10 * 365 * 24 * 60 * 60
+    monkeypatch.setattr("app.auth.time.time", lambda: future)
+    assert client.get("/v1/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+
+def test_manual_revocation_preserves_account_and_rejects_old_tokens(setup):
+    client, local_session = setup
+    credentials = {"username": "usuario@unmsm.edu.pe", "password": "clave-segura-de-prueba"}
+    tokens = [client.post("/v1/auth/login", json=credentials).json()["access_token"] for _ in range(2)]
+
     with local_session() as db:
-        auth_session = db.get(AuthSession, hash_token(token))
-        auth_session.expires_at = int(time.time()) - 1
-        db.commit()
-    assert client.get("/v1/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+        assert revoke_user_sessions(db, " USUARIO@UNMSM.EDU.PE ") == 2
+    for token in tokens:
+        assert client.get("/v1/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    assert client.post("/v1/auth/login", json=credentials).status_code == 200
+
+
+def test_manual_revocation_rejects_unknown_user_without_deleting_sessions(setup):
+    client, local_session = setup
+    token = client.post("/v1/auth/login", json={
+        "username": "usuario@unmsm.edu.pe", "password": "clave-segura-de-prueba",
+    }).json()["access_token"]
+    with local_session() as db:
+        with pytest.raises(ValueError, match="no existe"):
+            revoke_user_sessions(db, "desconocido")
+    assert client.get("/v1/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200

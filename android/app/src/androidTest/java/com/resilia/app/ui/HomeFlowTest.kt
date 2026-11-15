@@ -10,6 +10,7 @@ import com.resilia.app.MainActivity
 import com.resilia.app.ResiliaApplication
 import com.resilia.app.core.protocol.model.*
 import com.resilia.app.data.local.ResiliaDatabase
+import com.resilia.app.data.auth.AndroidSessionStore
 import com.resilia.app.ui.theme.ResiliaColors
 import java.io.File
 import java.time.Instant
@@ -32,6 +33,13 @@ class HomeFlowTest {
     @After
     fun cleanUp() {
         server.shutdown()
+        runBlocking {
+            val store = AndroidSessionStore(compose.activity)
+            val state = store.read()
+            if (state.session?.access_token == "test-session") {
+                store.write(state.copy(session = null))
+            }
+        }
         // Eliminar solo los registros creados por esta prueba, nunca datos del usuario.
         val db = ResiliaDatabase.getInstance(compose.activity).openHelper.writableDatabase
         fixtureIds.forEach { id ->
@@ -44,7 +52,7 @@ class HomeFlowTest {
     fun loginOpensRealRoomMessagesAndHomeProfileNavigationSurvivesRecreation() {
         server.start(8000)
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""
-            {"access_token":"test-session","token_type":"bearer","expires_in":3600,
+            {"access_token":"test-session","token_type":"bearer","expires_in":null,
              "user":{"id":"cuenta-prueba-22","username":"José Pereda","role":"UNIVERSITY_USER"}}
         """.trimIndent()))
         seedMessages()

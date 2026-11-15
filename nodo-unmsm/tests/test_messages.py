@@ -17,7 +17,6 @@ from app.security import hash_token
 def node(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'messages.db'}")
     Base.metadata.create_all(engine)
-    expires_at = int(datetime.now(UTC).timestamp()) + 3600
     with Session(engine) as db:
         for username, role in [("miembro", "UNIVERSITY_USER"), ("externo", "EXTERNAL")]:
             user = User(username=username, password_hash="sin-login-en-esta-prueba", role=role)
@@ -26,7 +25,6 @@ def node(tmp_path):
             db.add(AuthSession(
                 token_hash=hash_token(f"token-de-prueba-{username}"),
                 user_id=user.id,
-                expires_at=expires_at,
             ))
         db.commit()
 

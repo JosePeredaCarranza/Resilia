@@ -23,7 +23,6 @@ class AuthSession(Base):
 
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
-    expires_at: Mapped[int] = mapped_column(Integer)
 
 
 class LoginFailure(Base):

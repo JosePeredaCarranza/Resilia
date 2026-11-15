@@ -13,7 +13,6 @@ from .security import hash_token, new_session_token, verify_password
 
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
-SESSION_SECONDS = 60 * 60
 FAILURE_WINDOW_SECONDS = 15 * 60
 MAX_FAILURES = 5
 GENERIC_LOGIN_ERROR = "Usuario o contraseña incorrectos"
@@ -33,7 +32,7 @@ class UserResponse(BaseModel):
 class LoginResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
-    expires_in: int
+    expires_in: None = None
     user: UserResponse
 
 
@@ -44,7 +43,7 @@ def user_response(user: User) -> UserResponse:
 def unauthorized() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Sesión no válida o vencida",
+        detail="Sesión no válida",
         headers={"WWW-Authenticate": "Bearer"},
     )
 
@@ -78,28 +77,31 @@ def login(payload: LoginRequest, db: Annotated[Session, Depends(get_db)]) -> Log
     db.add(AuthSession(
         token_hash=hash_token(token),
         user_id=user.id,
-        expires_at=now + SESSION_SECONDS,
     ))
     db.execute(delete(LoginFailure).where(LoginFailure.principal_hash == principal_hash))
     db.commit()
     return LoginResponse(
         access_token=token,
-        expires_in=SESSION_SECONDS,
         user=user_response(user),
     )
+
+
+def bearer_token(authorization: str | None) -> str:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise unauthorized()
+    token = authorization[7:].strip()
+    if not token:
+        raise unauthorized()
+    return token
 
 
 def current_session(
     db: Annotated[Session, Depends(get_db)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> AuthSession:
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise unauthorized()
-    token = authorization[7:].strip()
-    if not token:
-        raise unauthorized()
+    token = bearer_token(authorization)
     session = db.get(AuthSession, hash_token(token))
-    if session is None or session.expires_at <= int(time.time()):
+    if session is None:
         raise unauthorized()
     user = db.get(User, session.user_id)
     if user is None or not user.is_active:
@@ -130,8 +132,9 @@ def me(user: Annotated[User, Depends(current_user)]) -> UserResponse:
 
 @router.post("/logout", status_code=204)
 def logout(
-    session: Annotated[AuthSession, Depends(current_session)],
     db: Annotated[Session, Depends(get_db)],
+    authorization: Annotated[str | None, Header()] = None,
 ) -> None:
-    db.delete(session)
+    token = bearer_token(authorization)
+    db.execute(delete(AuthSession).where(AuthSession.token_hash == hash_token(token)))
     db.commit()

@@ -11,24 +11,25 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import com.resilia.app.data.auth.AuthClient
 import com.resilia.app.ui.login.LoginScreen
 import com.resilia.app.ui.login.LoginViewModel
 import com.resilia.app.ui.home.HomeViewModel
 import com.resilia.app.ui.navigation.MainScreens
+import com.resilia.app.ui.navigation.MainActions
 import com.resilia.app.ui.theme.RESILIATheme
 
 class MainActivity : ComponentActivity() {
     private val loginViewModel: LoginViewModel by viewModels {
-        LoginViewModel.Factory(AuthClient(BuildConfig.AUTH_BASE_URL))
+        LoginViewModel.Factory((application as ResiliaApplication).sessions)
     }
     private val homeViewModel: HomeViewModel by viewModels {
         HomeViewModel.Factory(application as ResiliaApplication)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        splashScreen.setKeepOnScreenCondition { loginViewModel.state.value.isRestoringSession }
         enableEdgeToEdge()
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
@@ -52,7 +53,8 @@ class MainActivity : ComponentActivity() {
                 )
                 else {
                     val homeState by homeViewModel.state.collectAsState()
-                    MainScreens(session.user, homeState, homeViewModel::retry)
+                    MainScreens(session.user, homeState, homeViewModel::retry,
+                        MainActions(onLogout = loginViewModel::logout))
                 }
             }
         }
