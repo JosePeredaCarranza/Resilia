@@ -31,6 +31,27 @@ Para probar Android en el emulador o por USB, ejecutar `adb reverse tcp:8000 tcp
 
 Las cuentas inactivas, los usuarios inexistentes y las contraseñas erróneas reciben el mismo error. Tras cinco intentos fallidos por usuario en quince minutos, la API devuelve `429`.
 
+## Acceso desde el navegador — CORS
+
+Configurar `RESILIA_CORS_ORIGINS` con los orígenes exactos de la web, separados por comas. Un origen contiene esquema, host y puerto si corresponde; no lleva ruta ni barra final. Por ejemplo:
+
+```dotenv
+RESILIA_CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+```
+
+`.env.example` incluye también el puerto 5173 de Vite. Conservar solo los orígenes que utilice la instalación. `localhost`, `127.0.0.1` y otro puerto son orígenes distintos. Los comodines, las rutas, las credenciales y las URL inválidas se rechazan al crear la aplicación. Sin la variable, o con un valor vacío, no se habilitan orígenes externos.
+
+En Docker Compose, añadir la variable a `.env` y recrear la API con `docker compose up --build -d api`. No es necesario borrar el volumen de PostgreSQL. Al ejecutar Uvicorn directamente, exportar la variable antes de iniciarlo; el servicio no carga por sí mismo el archivo `.env`. En PowerShell:
+
+```powershell
+$env:RESILIA_CORS_ORIGINS='http://localhost:3000,http://127.0.0.1:3000'
+python -m uvicorn app.main:app --reload
+```
+
+La configuración admite los métodos GET y POST de las rutas actuales y las cabeceras `Authorization` y `Content-Type`. Los cambios futuros de métodos se revisan junto con sus rutas. Las sesiones siguen utilizando `Authorization: Bearer <token>`: permitir un origen no concede acceso a una API protegida ni habilita cookies entre orígenes.
+
+El preflight de login desde un origen configurado responde 200 con la cabecera de autorización CORS correspondiente. Una petición sin token a `/v1/auth/me` sigue respondiendo 401 y permite al navegador leer ese error cuando su origen está autorizado. `tests/test_cors.py` cubre ambos casos y los orígenes, métodos y cabeceras rechazados.
+
 ## Recepción de mensajes
 
 `POST /v1/messages/batch` acepta lotes JSON del [contrato v1](../docs/protocols/contrato-integracion-v1.md#8-contrato-http-compartido-con-los-backends). Para la primera integración, enviar el token de una cuenta interna con `Authorization: Bearer <token>`.
