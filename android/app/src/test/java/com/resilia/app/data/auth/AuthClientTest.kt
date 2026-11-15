@@ -66,6 +66,25 @@ class AuthClientTest {
     }
 
     @Test
+    fun sessionWithoutAutomaticExpiryIsAccepted() = runBlocking {
+        server.enqueue(MockResponse().setBody(validResponse.replace("3600", "null")))
+
+        assertEquals(null, client.login("usuario", "clave").expires_in)
+    }
+
+    @Test
+    fun logoutUsesBearerTokenAndTheLogoutRoute() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        client.logout("token-de-prueba")
+
+        val request = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("POST", request.method)
+        assertEquals("/v1/auth/logout", request.path)
+        assertEquals("Bearer token-de-prueba", request.getHeader("Authorization"))
+    }
+
+    @Test
     fun malformedOrIncompleteResponsesAreControlledErrors() = runBlocking {
         val invalidBodies = listOf(
             "{", "{}", "null", "[]", "",

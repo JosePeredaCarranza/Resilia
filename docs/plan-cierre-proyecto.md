@@ -19,6 +19,12 @@ Publicar este plan no marca sus tareas como terminadas ni aprueba automáticamen
 
 Las prioridades de corrección se interpretan así: **P1**, bloquea una integración o afecta datos/confirmaciones/confianza; **P2**, fallo funcional o ajuste necesario para cerrar la integración; **P3**, mantenimiento. Los asuntos marcados como pendientes de integración o detectados por lectura no se presentan como fallos ya reproducidos en dispositivos.
 
+## Regla de sesión acordada para J1
+
+La sesión móvil debe ser indefinida y persistente, restaurarse al reiniciar la app o el teléfono y permitir el acceso local sin Internet. El usuario puede cerrarla voluntariamente desde Perfil. La revocación excepcional se realiza manualmente a petición del titular, por ejemplo por pérdida del dispositivo; no hay cierres automáticos por tiempo o inactividad.
+
+El [contrato de autenticación y almacenamiento móvil](android/autenticacion.md) documenta la implementación, el cierre offline y la cola de revocaciones. El [README del nodo](../nodo-unmsm/README.md#sesiones-y-revocación-manual) describe la actualización del esquema y la herramienta manual. Seguimiento: [J1 — Issue #34](https://github.com/JosePeredaCarranza/Resilia/issues/34).
+
 ## Plan de trabajo pendiente
 
 ### 1. Alcance y situación real

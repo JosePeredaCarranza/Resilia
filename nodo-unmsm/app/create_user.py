@@ -3,7 +3,7 @@ from getpass import getpass
 
 from sqlalchemy import select
 
-from .database import Base, SessionLocal, engine
+from .database import SessionLocal, initialize_database
 from .models import User
 from .security import hash_password
 
@@ -25,7 +25,7 @@ def main() -> None:
     if not password or password != confirmation:
         parser.error("Las contraseñas no coinciden o están vacías")
 
-    Base.metadata.create_all(bind=engine)
+    initialize_database()
     with SessionLocal() as db:
         if db.scalar(select(User).where(User.username == username)):
             parser.error("Ese usuario ya existe")

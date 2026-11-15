@@ -20,7 +20,7 @@ data class AuthUser(val id: String, val username: String, val role: String)
 data class LoginResponse(
     val access_token: String,
     val token_type: String,
-    val expires_in: Int,
+    val expires_in: Int? = null,
     val user: AuthUser,
 )
 
@@ -61,16 +61,20 @@ class AuthClient(
         } catch (error: SerializationException) {
             throw InvalidLoginResponseException(error)
         }
-        if (
-            session.access_token.isBlank() ||
-            !session.token_type.equals("bearer", ignoreCase = true) ||
-            session.expires_in <= 0 ||
-            session.user.id.isBlank() ||
-            session.user.username.isBlank() ||
-            session.user.role.isBlank()
-        ) {
+        if (!session.hasValidCredentials()) {
             throw InvalidLoginResponseException()
         }
         return session
+    }
+
+    suspend fun logout(token: String) = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(baseUrl.trimEnd('/') + "/v1/auth/logout")
+            .header("Authorization", "Bearer $token")
+            .post("".toRequestBody(mediaType))
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw LoginHttpException(response.code)
+        }
     }
 }

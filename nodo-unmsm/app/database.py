@@ -2,6 +2,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from .core.config import database_url
+from .migrations import remove_session_expiry
 
 
 url = database_url()
@@ -18,6 +19,11 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 class Base(DeclarativeBase):
     pass
+
+
+def initialize_database() -> None:
+    Base.metadata.create_all(bind=engine)
+    remove_session_expiry(engine)
 
 
 def get_db():

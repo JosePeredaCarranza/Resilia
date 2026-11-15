@@ -12,6 +12,7 @@ data class MainActions(
     val onNotifications: (() -> Unit)? = null,
     val onAbout: (() -> Unit)? = null,
     val onMessageDetail: ((String) -> Unit)? = null,
+    val onLogout: (() -> Unit)? = null,
 )
 
 enum class MainDestination { HOME, PROFILE }
