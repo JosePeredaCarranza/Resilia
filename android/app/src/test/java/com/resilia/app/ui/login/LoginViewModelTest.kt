@@ -1,13 +1,18 @@
 package com.resilia.app.ui.login
 
 import com.resilia.app.data.auth.AuthUser
+import com.resilia.app.data.auth.InvalidLoginResponseException
 import com.resilia.app.data.auth.LoginHttpException
 import com.resilia.app.data.auth.LoginResponse
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -74,6 +79,70 @@ class LoginViewModelTest {
             "Usuario o contraseña incorrectos",
             withTimeout(1_000) { viewModel.messages.first() },
         )
+    }
+
+    @Test
+    fun invalidResponseShowsExistingErrorWithoutAcceptingSession() = runTest(dispatcher) {
+        val viewModel = loginViewModel { _, _ -> throw InvalidLoginResponseException() }
+
+        viewModel.login()
+        advanceUntilIdle()
+
+        assertNull(viewModel.session)
+        assertFalse(viewModel.state.value.isLoading)
+        assertEquals(
+            "No se pudo iniciar sesión",
+            withTimeout(1_000) { viewModel.messages.first() },
+        )
+    }
+
+    @Test
+    fun connectionFailureKeepsExistingNetworkMessage() = runTest(dispatcher) {
+        val viewModel = loginViewModel { _, _ -> throw IOException("Fallo de prueba") }
+
+        viewModel.login()
+        advanceUntilIdle()
+
+        assertNull(viewModel.session)
+        assertFalse(viewModel.state.value.isLoading)
+        assertEquals(
+            "No se pudo conectar con el Nodo UNMSM",
+            withTimeout(1_000) { viewModel.messages.first() },
+        )
+    }
+
+    @Test
+    fun rateLimitAndServerErrorsKeepExistingMessages() = runTest(dispatcher) {
+        val errors = listOf(
+            429 to "Demasiados intentos. Intenta más tarde",
+            500 to "No se pudo iniciar sesión",
+        )
+        for ((statusCode, message) in errors) {
+            val viewModel = loginViewModel { _, _ -> throw LoginHttpException(statusCode) }
+
+            viewModel.login()
+            advanceUntilIdle()
+
+            assertNull(viewModel.session)
+            assertFalse(viewModel.state.value.isLoading)
+            assertEquals(message, withTimeout(1_000) { viewModel.messages.first() })
+        }
+    }
+
+    @Test
+    fun cancellationEndsLoadingWithoutShowingAuthenticationError() = runTest(dispatcher) {
+        val viewModel = loginViewModel { _, _ -> throw CancellationException("Cancelación de prueba") }
+        val messages = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.messages.collect { messages.add(it) }
+        }
+
+        viewModel.login()
+        advanceUntilIdle()
+
+        assertNull(viewModel.session)
+        assertFalse(viewModel.state.value.isLoading)
+        assertTrue(messages.isEmpty())
     }
 
     @Test

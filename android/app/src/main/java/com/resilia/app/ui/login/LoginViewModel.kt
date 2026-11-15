@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.resilia.app.data.auth.AuthClient
+import com.resilia.app.data.auth.InvalidLoginResponseException
 import com.resilia.app.data.auth.LoginHttpException
 import com.resilia.app.data.auth.LoginResponse
 import java.io.IOException
@@ -59,6 +60,8 @@ class LoginViewModel(
                     else -> "No se pudo iniciar sesión"
                 }
                 messageChannel.send(message)
+            } catch (_: InvalidLoginResponseException) {
+                messageChannel.send("No se pudo iniciar sesión")
             } catch (_: IOException) {
                 messageChannel.send("No se pudo conectar con el Nodo UNMSM")
             } finally {

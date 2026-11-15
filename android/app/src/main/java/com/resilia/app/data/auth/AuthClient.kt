@@ -3,6 +3,7 @@ package com.resilia.app.data.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -28,6 +29,9 @@ private data class LoginRequest(val username: String, val password: String)
 
 class LoginHttpException(val statusCode: Int) : IOException()
 
+class InvalidLoginResponseException(cause: Throwable? = null) :
+    IOException("Respuesta de inicio de sesión inválida", cause)
+
 class AuthClient(
     private val baseUrl: String,
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -46,8 +50,27 @@ class AuthClient(
             .build()
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw LoginHttpException(response.code)
-            val responseBody = response.body?.string() ?: throw IOException("Respuesta vacía")
-            json.decodeFromString<LoginResponse>(responseBody)
+            decodeSession(response.body?.string())
         }
+    }
+
+    private fun decodeSession(body: String?): LoginResponse {
+        if (body == null) throw InvalidLoginResponseException()
+        val session = try {
+            json.decodeFromString<LoginResponse>(body)
+        } catch (error: SerializationException) {
+            throw InvalidLoginResponseException(error)
+        }
+        if (
+            session.access_token.isBlank() ||
+            !session.token_type.equals("bearer", ignoreCase = true) ||
+            session.expires_in <= 0 ||
+            session.user.id.isBlank() ||
+            session.user.username.isBlank() ||
+            session.user.role.isBlank()
+        ) {
+            throw InvalidLoginResponseException()
+        }
+        return session
     }
 }
