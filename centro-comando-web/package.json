@@ -7,6 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "test": "node --test tests/*.test.ts",
+    "test:integration": "node --test tests/integration/*.test.ts",
+    "check:services": "tsc -p tsconfig.services.json && eslint src/services/auth src/services/http src/services/reports src/services/create-services.ts src/services/browser-services.ts tests",
     "preview": "vite preview"
   },
   "dependencies": {

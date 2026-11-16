@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true
+  },
+  "include": [
+    "src/services/auth", "src/services/http", "src/services/reports",
+    "src/services/create-services.ts", "src/services/browser-services.ts", "tests"
+  ]
+}
