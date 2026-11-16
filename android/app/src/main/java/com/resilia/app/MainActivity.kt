@@ -9,13 +9,18 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.core.view.WindowCompat
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
+import com.resilia.app.ui.home.HomeViewModel
 import com.resilia.app.ui.login.LoginScreen
 import com.resilia.app.ui.login.LoginViewModel
-import com.resilia.app.ui.home.HomeViewModel
-import com.resilia.app.ui.navigation.MainScreens
 import com.resilia.app.ui.navigation.MainActions
+import com.resilia.app.ui.navigation.MainScreens
+import com.resilia.app.ui.sos.SosFlowScreen
+import com.resilia.app.ui.sos.SosViewModel
 import com.resilia.app.ui.theme.RESILIATheme
 
 class MainActivity : ComponentActivity() {
@@ -24,6 +29,9 @@ class MainActivity : ComponentActivity() {
     }
     private val homeViewModel: HomeViewModel by viewModels {
         HomeViewModel.Factory(application as ResiliaApplication)
+    }
+    private val sosViewModel: SosViewModel by viewModels {
+        SosViewModel.Factory()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,23 +46,49 @@ class MainActivity : ComponentActivity() {
         setContent {
             RESILIATheme {
                 val state by loginViewModel.state.collectAsState()
+                var showSosFlow by rememberSaveable { mutableStateOf(false) }
+
                 LaunchedEffect(loginViewModel) {
                     loginViewModel.messages.collect { message ->
                         Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
                     }
                 }
                 val session = state.session
-                if (session == null) LoginScreen(
-                    state = state,
-                    onUsernameChange = loginViewModel::updateUsername,
-                    onPasswordChange = loginViewModel::updatePassword,
-                    onPasswordVisibilityChange = loginViewModel::togglePasswordVisibility,
-                    onLogin = loginViewModel::login,
-                )
-                else {
+                if (session == null) {
+                    LoginScreen(
+                        state = state,
+                        onUsernameChange = loginViewModel::updateUsername,
+                        onPasswordChange = loginViewModel::updatePassword,
+                        onPasswordVisibilityChange = loginViewModel::togglePasswordVisibility,
+                        onLogin = loginViewModel::login,
+                    )
+                } else if (showSosFlow) {
+                    SosFlowScreen(
+                        viewModel = sosViewModel,
+                        onSalirAlInicio = { showSosFlow = false }
+                    )
+                } else {
                     val homeState by homeViewModel.state.collectAsState()
-                    MainScreens(session.user, homeState, homeViewModel::retry,
-                        MainActions(onLogout = loginViewModel::logout))
+                    MainScreens(
+                        user = session.user,
+                        state = homeState,
+                        onRetry = homeViewModel::retry,
+                        actions = MainActions(
+                            onSos = {
+                                sosViewModel.irAFormulario()
+                                showSosFlow = true
+                            },
+                            onAbout = {
+                                sosViewModel.irAAcercaDe()
+                                showSosFlow = true
+                            },
+                            onMessageDetail = {
+                                sosViewModel.irATrazabilidad()
+                                showSosFlow = true
+                            },
+                            onLogout = loginViewModel::logout
+                        )
+                    )
                 }
             }
         }
