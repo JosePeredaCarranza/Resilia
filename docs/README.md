@@ -21,6 +21,7 @@
 ## Servicios y web
 
 - [Nodo UNMSM: configuración y ejecución](../nodo-unmsm/README.md).
+- [Consultas administrativas de reportes del nodo](backend/consultas-reportes.md).
 - [Centro de comando web](../centro-comando-web/README.md).
 - El servidor externo y su documentación están pendientes; su alcance y responsable constan en el plan.
 
