@@ -24,6 +24,10 @@ class Base(DeclarativeBase):
 def initialize_database() -> None:
     Base.metadata.create_all(bind=engine)
     remove_session_expiry(engine)
+    from .repositories.central_outbox import backfill
+
+    with SessionLocal.begin() as db:
+        backfill(db)
 
 
 def get_db():
