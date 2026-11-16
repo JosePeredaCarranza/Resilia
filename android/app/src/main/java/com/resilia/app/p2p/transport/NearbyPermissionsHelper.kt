@@ -7,18 +7,21 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 
 object NearbyPermissionsHelper {
-    fun getRequiredPermissions(): Array<String> {
+    fun getRequiredPermissions(sdkInt: Int = Build.VERSION.SDK_INT): Array<String> {
         return when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+            sdkInt >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
                 Manifest.permission.BLUETOOTH_SCAN,
                 Manifest.permission.BLUETOOTH_ADVERTISE,
                 Manifest.permission.BLUETOOTH_CONNECT,
                 Manifest.permission.NEARBY_WIFI_DEVICES
             )
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> arrayOf(
+            sdkInt >= Build.VERSION_CODES.S -> arrayOf(
                 Manifest.permission.BLUETOOTH_SCAN,
                 Manifest.permission.BLUETOOTH_ADVERTISE,
                 Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            )
+            sdkInt >= Build.VERSION_CODES.Q -> arrayOf(
                 Manifest.permission.ACCESS_FINE_LOCATION
             )
             else -> arrayOf(
@@ -28,6 +31,8 @@ object NearbyPermissionsHelper {
         }
     }
 
-    fun hasAllPermissions(context: Context): Boolean =
-        getRequiredPermissions().all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+    fun hasAllPermissions(context: Context, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
+        getRequiredPermissions(sdkInt).all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
 }
