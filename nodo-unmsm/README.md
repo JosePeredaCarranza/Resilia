@@ -62,6 +62,17 @@ El preflight de login desde un origen configurado responde 200 con la cabecera d
 
 Compose permite configurar `RESILIA_NODE_ID`, que se devuelve como `receiver_id`.
 
+## Consultas administrativas de reportes
+
+Las cuentas `OPERATOR` y `ADMIN` pueden consultar los mensajes persistidos con su token Bearer:
+
+- `GET /v1/reports`: listado paginado con filtros de tipo, prioridad, emisor original y fecha de creación.
+- `GET /v1/reports/summary`: cantidades de mensajes únicos y recepciones con los mismos filtros.
+- `GET /v1/reports/{id}`: mensaje original y metadatos de recepción.
+- `GET /v1/reports/{id}/receptions`: comprobantes de recepción registrados por este nodo, paginados.
+
+El [contrato de consultas](../docs/backend/consultas-reportes.md) documenta parámetros, permisos, respuestas, errores y límites de los cursores para el cliente web. No se requieren migraciones nuevas. Los mensajes vencidos siguen disponibles para consulta histórica; un acuse no implica atención de la emergencia. La descarga móvil `/v1/sync/updates`, las operaciones de atención y la conexión de las interfaces siguen siendo entregas separadas.
+
 ## Sesiones y revocación manual
 
 `POST /v1/auth/login` devuelve `expires_in: null`. Las rutas protegidas comprueban que el token exista y que la cuenta esté habilitada; no calculan una fecha de vencimiento. Se mantienen los roles y el límite de intentos de login. La vigencia de los mensajes P2P sigue siendo independiente de la sesión y conserva sus reglas del contrato.

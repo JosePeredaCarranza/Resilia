@@ -62,6 +62,8 @@ La interfaz web todavía incorpora datos de demostración y cambios locales. El 
 
 José coordina los contratos de API del nodo, pero no asume automáticamente las pruebas, documentación o integración de los módulos ajenos.
 
+**Primera entrega de J2 — [Issue #40](https://github.com/JosePeredaCarranza/Resilia/issues/40):** se implementan consultas de mensajes persistidos, detalle, recepciones y resumen en `/v1/reports`, con filtros, paginación y acceso para `OPERATOR`/`ADMIN`. El [contrato administrativo](backend/consultas-reportes.md) define su consumo y sus límites. La integración web de T1, J3 y la descarga móvil `/v1/sync/updates` siguen pendientes; esta entrega no marca J2 completo ni añade estados de atención de R3.
+
 #### Renzo Ccente: protocolo persistente y datos de trazabilidad
 
 | Tarea | Trabajo pendiente | Entrega verificable |
