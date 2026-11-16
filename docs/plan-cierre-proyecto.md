@@ -27,6 +27,8 @@ El [contrato de autenticación y almacenamiento móvil](android/autenticacion.md
 
 ## Plan de trabajo pendiente
 
+**Entrega de servicios J3 — [Issue #42](https://github.com/JosePeredaCarranza/Resilia/issues/42):** el [contrato de sesión web](web/sesion-servicios.md) documenta login/cuenta/cierre, persistencia local, revocaciones pendientes, permisos y cliente autenticado para J2. El consumo desde las pantallas conserva sus responsables; las consultas necesitan integrar la API del PR #41. La entrega no marca realizada la conexión de la interfaz ni las operaciones de R3.
+
 ### 1. Alcance y situación real
 
 La meta es completar el MVP documentado: aplicación Android que funciona sin Internet, retransmisión P2P, nodo universitario, servidor central, centro de comando web y demostración integrada con pruebas y documentación. No se añade una aplicación iOS, integración productiva con servicios de emergencia ni garantía de entrega cuando no existen contactos de red.
@@ -55,7 +57,7 @@ La interfaz web todavía incorpora datos de demostración y cambios locales. El 
 |---|---|---|
 | J1. Cuenta y sesión móvil | Implementar persistencia y restauración de sesión, cierre de sesión y política de ingreso sin conexión después de reiniciar. Exponer los datos de cuenta mediante servicios consumibles por las interfaces existentes. | Reiniciar la aplicación respeta la política aprobada. Cerrar sesión elimina el acceso autenticado. Los servicios devuelven los datos reales de la cuenta. |
 | J2. Consultas y actualizaciones del nodo | Implementar consultas de reportes, detalle, eventos y resumen para web. Implementar `GET /v1/sync/updates` para los elementos del flujo móvil acordado, con permisos y cursores. | Web consulta reportes reales. Android obtiene avisos y comprobantes por su flujo de sincronización. Los cursores no provocan pérdidas ni duplicados lógicos. |
-| J3. Servicios de sesión y permisos web | Implementar cliente HTTP autenticado, almacenamiento y vencimiento de sesión y política de permisos. Proporcionar estos servicios a quienes ya tienen asignadas las interfaces web. | Las solicitudes incluyen la autenticación correspondiente; el servidor rechaza operaciones restringidas. El cliente expone errores de sesión identificables, sin redefinir la interfaz. |
+| J3. Servicios de sesión y permisos web | Implementar cliente HTTP autenticado, persistencia y restauración de sesión indefinida y política de permisos. Proporcionar estos servicios a quienes ya tienen asignadas las interfaces web. | Las solicitudes incluyen la autenticación correspondiente; el servidor rechaza operaciones restringidas. El cliente expone errores de sesión identificables, sin redefinir la interfaz. |
 | J4. Salida persistente del nodo | Implementar la cola de sincronización nodo → central, reintentos, resultados por mensaje y almacenamiento de `ACK_CENTRAL`. Consumir las actualizaciones de vuelta que defina el contrato. | Un lote pendiente sobrevive al reinicio del nodo. Al volver Internet se sincroniza sin duplicar registros y sin confundir recepción local con central. |
 
 José coordina los contratos de API del nodo, pero no asume automáticamente las pruebas, documentación o integración de los módulos ajenos.
