@@ -35,5 +35,23 @@ services:
       timeout: 5s
       retries: 6
 
+  sync-central:
+    profiles: ["central-sync"]
+    build:
+      context: ..
+      dockerfile: nodo-unmsm/Dockerfile
+    command: ["python", "-m", "app.sync_central"]
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      <<: *postgres-environment
+      RESILIA_DATABASE_HOST: db
+      RESILIA_NODE_ID: ${RESILIA_NODE_ID:-resilia-unmsm-01}
+      RESILIA_CENTRAL_URL: ${RESILIA_CENTRAL_URL:-}
+      RESILIA_CENTRAL_TOKEN: ${RESILIA_CENTRAL_TOKEN:-}
+      RESILIA_CENTRAL_RECEIVER_ID: ${RESILIA_CENTRAL_RECEIVER_ID:-}
+
 volumes:
   postgres-data:

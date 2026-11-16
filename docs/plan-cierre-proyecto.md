@@ -166,6 +166,8 @@ La demostración principal será: **SOS offline → intermediarios P2P → nodo 
 
 ### 7. Revisión y seguimiento
 
+**Primera entrega J4 — [Issue #44](https://github.com/JosePeredaCarranza/Resilia/issues/44):** se implementan cola transaccional, recuperación de pendientes, worker HTTP v1, reservas persistentes, reintentos y registro separado de `ACK_CENTRAL`. El [contrato de salida del nodo](backend/sincronizacion-central.md) documenta operación y límites. La verificación usa centrales de prueba; el enlace real depende de R1/R2 de Robert. El retorno de avisos/comprobantes y su descarga móvil siguen pendientes; esta entrega no declara J4 completo.
+
 Cada paquete se convierte en tareas pequeñas con responsable, dependencia y criterio de aceptación. No se agrupa todo el trabajo de una persona en un PR enorme.
 
 Se mantiene el flujo del README: Issue antes de programar, rama temporal `feature/...`, `fix/...` o `docs/...`, PR hacia `main` y aprobación de otro integrante. Ningún responsable aprueba su propio trabajo.

@@ -82,6 +82,16 @@ El cierre offline de Android se realiza primero en el teléfono; el cliente cons
 
 `POST /v1/auth/logout` requiere la cabecera Bearer y devuelve 204 tanto al eliminar un token como al repetir el cierre de un token que ya no existe. Esto permite reintentar sin revelar su existencia ni confundir un rechazo temporal con una revocación confirmada.
 
+## Sincronización persistente hacia la central
+
+Cada mensaje recibido se encola en la misma transacción de recepción. La nueva tabla `central_outbox` se crea al iniciar y recupera mensajes anteriores con recepciones, sin borrar datos. Los UUID repetidos conservan una sola salida lógica.
+
+El worker `python -m app.sync_central` envía lotes v1 y conserva pendientes ante fallos; `--once` procesa como máximo un lote. Solo registra `ACK_CENTRAL` con una confirmación válida del destino configurado. Los rechazos y los mensajes vencidos conservan su registro y motivo, sin borrar el mensaje original.
+
+Completar `RESILIA_CENTRAL_URL`, `RESILIA_CENTRAL_TOKEN` y `RESILIA_CENTRAL_RECEIVER_ID` cuando R1 esté disponible. El envío no se inicia desde la API ni se activa por defecto. Con Compose se puede habilitar mediante `docker compose --profile central-sync up --build -d`.
+
+El [contrato de salida del nodo](../docs/backend/sincronizacion-central.md) detalla configuración, reservas, reintentos, ejecución y validación. La central real, los comprobantes institucionales y el retorno móvil conservan sus responsables y seguimiento separado.
+
 ## Pruebas
 
 Ejecutar `python -m pip install -r requirements-dev.txt` y `python -m pytest -q` desde esta carpeta.

@@ -4,6 +4,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from ..models import MessageReception
+from ..repositories.central_outbox import enqueue
 from ..repositories.messages import store_message
 from ..schemas.messages import BatchResult, MessageBatch, MessageResult, packet_message_id
 from .message_validation import validate_packet
@@ -37,6 +38,7 @@ def ingest_batch(db: Session, batch: MessageBatch, receiver_id: str) -> BatchRes
             hop_count=packet.hop_count,
             accepted_at=accepted_at,
         ))
+        enqueue(db, message_id, packet.hop_count, accepted_at)
         results.append(MessageResult(
             message_id=message_id,
             result=result,

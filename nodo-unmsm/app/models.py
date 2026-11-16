@@ -2,7 +2,7 @@ import uuid
 
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, ForeignKey, Index, Integer, LargeBinary, String
+from sqlalchemy import JSON, BigInteger, Boolean, ForeignKey, Index, Integer, LargeBinary, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -53,3 +53,22 @@ class MessageReception(Base):
     sender_id: Mapped[str] = mapped_column(String(128))
     hop_count: Mapped[int] = mapped_column(Integer)
     accepted_at: Mapped[str] = mapped_column(String(20))
+
+
+class CentralOutbox(Base):
+    __tablename__ = "central_outbox"
+    __table_args__ = (Index("ix_central_outbox_pending", "state", "next_attempt_at", "lease_until"),)
+
+    message_id: Mapped[str] = mapped_column(ForeignKey("received_messages.id"), primary_key=True)
+    min_hop_count: Mapped[int] = mapped_column(Integer)
+    enqueued_at: Mapped[str] = mapped_column(String(20))
+    state: Mapped[str] = mapped_column(String(16), default="PENDING")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[int] = mapped_column(BigInteger, default=0)
+    lease_until: Mapped[int] = mapped_column(BigInteger, default=0)
+    lease_token: Mapped[str | None] = mapped_column(String(36))
+    last_error: Mapped[str | None] = mapped_column(String(64))
+    ack_scope: Mapped[str | None] = mapped_column(String(16))
+    central_receiver_id: Mapped[str | None] = mapped_column(String(128))
+    central_receipt_id: Mapped[str | None] = mapped_column(String(36))
+    central_accepted_at: Mapped[str | None] = mapped_column(String(20))
