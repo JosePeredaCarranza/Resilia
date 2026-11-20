@@ -8,15 +8,15 @@ import com.resilia.app.core.protocol.model.ResiliaMessage
 import com.resilia.app.core.protocol.model.ResiliaMessageType
 import com.resilia.app.core.protocol.model.ResiliaPacket
 import com.resilia.app.core.protocol.model.TransitMetadata
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -29,7 +29,7 @@ class ReceiveMessageUseCaseTest {
     )
 
     @Test
-    fun `mensaje nuevo es aceptado`() {
+    fun `mensaje nuevo es aceptado`() = runTest {
 
         val store = InMemoryMessageStore()
 
@@ -56,7 +56,7 @@ class ReceiveMessageUseCaseTest {
     }
 
     @Test
-    fun `mensaje repetido no se almacena dos veces`() {
+    fun `mensaje repetido no se almacena dos veces y conserva la ruta menor`() = runTest {
 
         val store = InMemoryMessageStore()
 
@@ -69,7 +69,7 @@ class ReceiveMessageUseCaseTest {
         val packet = createPacket("Emergencia")
 
         val first = useCase.receive(
-            packet,
+            packet.copy(transit = TransitMetadata(hopCount = 3)),
             "phone-a"
         )
 
@@ -92,10 +92,14 @@ class ReceiveMessageUseCaseTest {
             1,
             store.size()
         )
+        assertEquals(
+            packet.transit.hopCount + 1,
+            store.packet(packet.message.id)?.transit?.hopCount
+        )
     }
 
     @Test
-    fun `mismo uuid con contenido diferente produce id conflict`() {
+    fun `mismo uuid con contenido diferente produce id conflict`() = runTest {
 
         val store = InMemoryMessageStore()
 
@@ -137,7 +141,7 @@ class ReceiveMessageUseCaseTest {
     }
 
     @Test
-    fun `fallo de almacenamiento no produce accepted`() {
+    fun `fallo de almacenamiento no produce accepted`() = runTest {
 
         val store = InMemoryMessageStore()
 
@@ -165,7 +169,7 @@ class ReceiveMessageUseCaseTest {
     }
 
     @Test
-    fun `recepciones concurrentes almacenan una sola copia`() {
+    fun `recepciones concurrentes almacenan una sola copia`() = runTest {
 
         val store = InMemoryMessageStore()
 
@@ -177,41 +181,9 @@ class ReceiveMessageUseCaseTest {
 
         val packet = createPacket("Emergencia")
 
-        val executor = Executors.newFixedThreadPool(8)
-
-        val start = CountDownLatch(1)
-        val finished = CountDownLatch(20)
-
-        val results =
-            ConcurrentLinkedQueue<ReceiveResult>()
-
-        repeat(20) {
-            executor.execute {
-                try {
-                    start.await()
-
-                    results.add(
-                        useCase.receive(
-                            packet,
-                            "phone-a"
-                        )
-                    )
-                } finally {
-                    finished.countDown()
-                }
-            }
-        }
-
-        start.countDown()
-
-        assertTrue(
-            finished.await(
-                5,
-                TimeUnit.SECONDS
-            )
-        )
-
-        executor.shutdownNow()
+        val results = List(20) {
+            async(Dispatchers.Default) { useCase.receive(packet, "phone-a") }
+        }.awaitAll()
 
         assertEquals(
             1,

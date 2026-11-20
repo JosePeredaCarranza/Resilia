@@ -22,14 +22,14 @@ class FakeP2pTransport(
         mutableListOf<ByteArray>()
 
     private var receiver:
-            ((String, ByteArray) -> Unit)? = null
+            (suspend (String, ByteArray) -> Unit)? = null
 
     private var dropNextAck = false
 
     private val codec = P2pFrameCodec()
 
     fun bind(
-        receiver: (String, ByteArray) -> Unit
+        receiver: suspend (String, ByteArray) -> Unit
     ) {
         this.receiver = receiver
     }
@@ -62,7 +62,7 @@ class FakeP2pTransport(
         dropNextAck = true
     }
 
-    override fun send(
+    override suspend fun send(
         peerId: String,
         payload: ByteArray
     ): Boolean {
@@ -95,7 +95,7 @@ class FakeP2pTransport(
         return true
     }
 
-    fun deliverOne(): Boolean {
+    suspend fun deliverOne(): Boolean {
         if (inbox.isEmpty()) return false
 
         val (from, payload) = inbox.removeFirst()

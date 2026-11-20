@@ -119,28 +119,16 @@ class PropagationPolicyTest {
     }
 
     @Test
-    fun `preparar retransmision incrementa salto sin modificar paquete original`() {
-        val original = createPacket(
+    fun `permite el ultimo salto disponible`() {
+        val packet = createPacket(
             expiresAt = "2026-10-31T16:00:00Z",
-            hopCount = 1,
+            hopCount = 2,
             maxHops = 3
         )
 
-        val forwarded = policy.prepareForForward(original)
-
         assertEquals(
-            1,
-            original.transit.hopCount
-        )
-
-        assertEquals(
-            2,
-            forwarded.transit.hopCount
-        )
-
-        assertEquals(
-            original.message,
-            forwarded.message
+            PropagationDecision.ALLOWED,
+            policy.evaluate(packet)
         )
     }
 }

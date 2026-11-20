@@ -14,7 +14,7 @@ La comunicación real mediante Google Nearby Connections y la persistencia media
 
 ## 2. Componentes implementados
 
-- **`PropagationPolicy.kt`**: Determina si un mensaje puede retransmitirse según su fecha de expiración, `hopCount` y `maxHops`. También prepara una copia para retransmisión incrementando el número de saltos sin modificar el mensaje almacenado en el emisor.
+- **`PropagationPolicy.kt`** determina si un mensaje puede retransmitirse según su vigencia, estado y límite de saltos.
 
 - **`PropagationDecision.kt`**: Representa el resultado de evaluar la propagación de un mensaje: permitido, expirado o límite de saltos alcanzado.
 
@@ -24,11 +24,11 @@ La comunicación real mediante Google Nearby Connections y la persistencia media
 
 - **`InventoryItem.kt`**: Representa una entrada del inventario mediante el identificador del mensaje, su `content_hash` y prioridad.
 
-- **`PacketValidator.kt`**: Valida los paquetes antes de su almacenamiento, comprobando versión del protocolo, UUID, fechas, expiración y rangos válidos de saltos.
+- **`PacketValidator.kt`** valida versión, UUID, fechas, payload, saltos y representación de firma antes de almacenar. Ed25519 requiere Base64URL canónico sin relleno y exactamente 64 bytes decodificados.
 
 - **`ContentHasher.kt`**: Genera la representación canónica JCS del mensaje original, excluyendo `signature`, y calcula su huella SHA-256. La canonicalización utiliza RFC 8785 mediante `java-json-canonicalization`.
 
-- **`ReceiveMessageUseCase.kt`**: Coordina la recepción de mensajes mediante el flujo de validación, cálculo de huella y aceptación atómica en el almacenamiento.
+- **`ReceiveMessageUseCase.kt`** coordina la validación, consulta el verificador de firmas, calcula la huella y espera la aceptación del almacenamiento. Una firma mal representada o criptográficamente inválida devuelve `INVALID_SIGNATURE`. El caso de uso entrega `UNVERIFIED_KEY` al almacén cuando la clave de un mensaje comunitario es desconocida. Los comprobantes requieren un emisor verificado y autorizado.
 
 - **`MessageStore.kt`**: Define el contrato que debe implementar la capa de persistencia para almacenar mensajes, consultar inventarios, recuperar paquetes y gestionar mensajes pendientes de confirmación.
 
@@ -36,7 +36,9 @@ La comunicación real mediante Google Nearby Connections y la persistencia media
 
 - **`P2pFrame.kt`**: Define las tramas utilizadas por el motor durante el intercambio, incluyendo `HELLO`, `INVENTORY`, `DIFF`, `TRANSFER` y `ACK`.
 
-- **`P2pEngine.kt`**: Coordina el intercambio entre dispositivos y conecta las reglas de inventario, propagación, prioridad, recepción, confirmación y reintento.
+- **`P2pEngine.kt`** negocia HELLO, administra las sesiones y serializa sus eventos con un mutex de corrutinas.
+- **`PeerInventoryExchange.kt`** pagina inventarios, calcula solicitudes DIFF y anuncia comprobantes.
+- **`PeerMessageDelivery.kt`** envía por prioridad, confirma recepciones y reintenta los mensajes pendientes.
 
 ## 3. Flujo de intercambio implementado
 
@@ -65,8 +67,8 @@ Durante el intercambio:
 3. Se identifican los mensajes faltantes o que requieren verificación.
 4. Los mensajes solicitados se ordenan según prioridad.
 5. `PropagationPolicy` determina si pueden retransmitirse.
-6. Se incrementa el `hopCount` únicamente en la copia enviada.
-7. El receptor valida y almacena el mensaje.
+6. `TRANSFER` lleva el `hop_count` que el emisor tiene almacenado.
+7. El receptor valida que quede un salto disponible y suma uno al persistir. En A → B → C se almacenan `0 → 1 → 2`.
 8. Solo después de confirmar el almacenamiento se genera `ACK_PEER`.
 9. Si el ACK no llega, el mensaje permanece pendiente para un reintento posterior.
 
@@ -78,7 +80,7 @@ Durante el intercambio:
 
 3. **Control de saltos:** La retransmisión respeta `hopCount` y `maxHops`. Un mensaje que alcanza el máximo puede conservarse localmente, pero no retransmitirse a otro teléfono.
 
-4. **Inmutabilidad del mensaje:** La retransmisión no modifica el contenido original de `ResiliaMessage`. El incremento de `hopCount` se realiza sobre la metadata de tránsito de la copia enviada.
+4. Cada transferencia conserva el UUID y el contenido de `ResiliaMessage`. El receptor actualiza los metadatos de tránsito y conserva la ruta con menos saltos. Una copia en el límite de saltos sigue disponible para la entrega HTTP.
 
 5. **Deduplicación:** Un mensaje con el mismo UUID y el mismo contenido se considera `ALREADY_PRESENT` y no genera una segunda copia.
 
@@ -113,7 +115,9 @@ La implementación debe permitir:
 - Consultar mensajes pendientes para un dispositivo.
 - Registrar confirmaciones recibidas.
 
-La implementación definitiva con Room/SQLite debe respetar este contrato.
+Los métodos son suspendidos. `acceptIncoming` recibe el contador del emisor, añade un salto en persistencia y devuelve éxito después del commit. Recibe también el resultado de autenticidad del mensaje. El inventario para comparar identidades incluye los mensajes almacenados que ya alcanzaron el límite de saltos. El motor aplica la política de propagación al anunciarlos o enviarlos.
+
+Los intentos y confirmaciones se identifican por UUID y por el `sender_id` negociado en HELLO para permitir reintentos cuando cambia el endpoint de Nearby. La autenticación del par pertenece a la capa de conexión. El adaptador persistente registra el pendiente antes del envío y, al confirmar, registra el acuse y elimina el pendiente de forma atómica e idempotente.
 
 Para las pruebas unitarias se utiliza:
 
@@ -138,16 +142,16 @@ El motor solicita el envío mediante:
 ```kotlin
 transport.send(
     peerId = peerId,
-    frame = frame
+    payload = bytes
 )
 ```
 
 Cuando el transporte recibe una trama desde otro dispositivo debe entregarla al motor mediante:
 
 ```kotlin
-p2pEngine.onFrame(
+p2pEngine.onBytes(
     peerId = peerId,
-    frame = frame
+    bytes = bytes
 )
 ```
 
@@ -171,7 +175,7 @@ Google Nearby Connections
        Room/SQLite
 ```
 
-La finalización del envío en Nearby Connections no equivale a un `ACK_PEER`. La confirmación únicamente ocurre después de que el dispositivo receptor haya aceptado el mensaje en su almacenamiento.
+`send` espera el resultado local de Nearby. El adaptador entrega los eventos de conexión y recepción al motor por separado. El receptor envía `ACK_PEER` de éxito después de confirmar el almacenamiento.
 
 ## 7. Pruebas
 
@@ -208,7 +212,7 @@ android/
 En Windows:
 
 ```powershell
-.\gradlew.bat test
+.\gradlew.bat :app:testDebugUnitTest --tests "com.resilia.app.core.p2p.*"
 ```
 
 La ejecución correcta de las pruebas debe finalizar con:
@@ -216,6 +220,14 @@ La ejecución correcta de las pruebas debe finalizar con:
 ```text
 BUILD SUCCESSFUL
 ```
+
+`P2pRoomHopTest` comprueba que las tramas que produce el motor son compatibles con el repositorio Room existente. Cubre los contadores `0/1/2`, el máximo `1`, la ruta más corta y la consulta para envío al nodo cuando se alcanza el límite. Se ejecuta con un dispositivo conectado desde `android/`.
+
+```powershell
+.\gradlew.bat :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.resilia.app.core.p2p.domain.P2pRoomHopTest
+```
+
+Android y el nodo leen los mismos [vectores de firma y JCS](../protocols/test-vectors/p2p-interop-v1.json). Desde `nodo-unmsm/` se ejecutan con `python -m pytest tests/test_p2p_interop.py`.
 
 ## 8. Simulación utilizada en las pruebas
 
@@ -239,6 +251,10 @@ hopCount = 0
 ```
 
 También permite simular la pérdida de un `ACK_PEER` y comprobar que el mensaje permanezca pendiente y pueda retransmitirse sin generar duplicados.
+
+### Verificación con tres teléfonos
+
+Con los adaptadores de producción conectados, usar tres instalaciones A, B y C con Internet desactivado y limitar los enlaces a A–B y B–C. Enviar un mensaje desde A y registrar UUID, contenido, contador y acuse en cada transferencia. Repetir suprimiendo el primer `ACK_PEER` en el entorno de prueba tras el guardado de B. Reconectar A y B y verificar `ALREADY_PRESENT`, un solo mensaje persistido y el cierre del pendiente. Repetir con `max_hops = 1` y verificar que B conserve el paquete para HTTP.
 
 ## 9. Alcance actual
 

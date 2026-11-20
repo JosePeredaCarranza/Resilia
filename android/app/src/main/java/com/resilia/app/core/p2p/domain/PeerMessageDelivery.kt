@@ -1,0 +1,102 @@
+package com.resilia.app.core.p2p.domain
+
+import com.resilia.app.core.p2p.model.AckFrame
+import com.resilia.app.core.p2p.model.AckStatus
+import com.resilia.app.core.p2p.model.AckType
+import com.resilia.app.core.p2p.model.P2pFrame
+import com.resilia.app.core.p2p.model.PeerSession
+import com.resilia.app.core.p2p.model.ReceiveResult
+import com.resilia.app.core.p2p.model.TransferFrame
+import com.resilia.app.core.p2p.port.MessageStore
+import com.resilia.app.core.protocol.model.ResiliaPacket
+
+internal class PeerMessageDelivery(
+    private val messageStore: MessageStore,
+    private val messagePrioritizer: MessagePrioritizer,
+    private val propagationPolicy: PropagationPolicy,
+    private val receiveMessageUseCase: ReceiveMessageUseCase,
+    private val send: suspend (PeerSession, P2pFrame) -> Boolean
+) {
+    suspend fun sendRequested(session: PeerSession, packets: List<ResiliaPacket>) {
+        val peerSenderId = checkNotNull(session.remoteSenderId)
+        for (packet in messagePrioritizer.sort(packets)) {
+            if (canForward(packet)) sendPacket(session, packet, peerSenderId)
+        }
+    }
+
+    suspend fun retryPending(session: PeerSession) {
+        val peerSenderId = checkNotNull(session.remoteSenderId)
+        val pending = messageStore.getPendingForPeer(peerSenderId)
+
+        for (packet in messagePrioritizer.sort(pending)) {
+            if (canForward(packet)) {
+                sendPacket(session, packet, peerSenderId)
+            } else {
+                clearPending(session, packet.message.id, peerSenderId)
+            }
+        }
+    }
+
+    suspend fun receiveTransfer(session: PeerSession, frame: TransferFrame): ReceiveResult {
+        val messageId = frame.packet.message.id
+        val result = receiveMessageUseCase.receive(
+            packet = frame.packet,
+            receivedFrom = checkNotNull(session.remoteSenderId)
+        )
+        val ack = when (result) {
+            ReceiveResult.Accepted -> AckFrame(messageId, AckStatus.ACCEPTED, AckType.ACK_PEER)
+            ReceiveResult.AlreadyPresent ->
+                AckFrame(messageId, AckStatus.ALREADY_PRESENT, AckType.ACK_PEER)
+            is ReceiveResult.Rejected ->
+                AckFrame(messageId, AckStatus.REJECTED, AckType.ACK_PEER, result.reason)
+            is ReceiveResult.StorageFailure -> null
+        }
+
+        if (ack != null) send(session, ack)
+        return result
+    }
+
+    suspend fun handleAck(session: PeerSession, frame: AckFrame) {
+        if (frame.scope != AckType.ACK_PEER || frame.messageId !in session.awaitingAckIds) return
+
+        val peerSenderId = checkNotNull(session.remoteSenderId)
+        val pending = messageStore.getPendingForPeer(peerSenderId)
+        if (pending.none { it.message.id == frame.messageId }) return
+
+        when (frame.result) {
+            AckStatus.ACCEPTED,
+            AckStatus.ALREADY_PRESENT ->
+                messageStore.markPeerAcknowledged(frame.messageId, peerSenderId)
+            AckStatus.REJECTED -> messageStore.clearPendingPeerAck(frame.messageId, peerSenderId)
+        }
+
+        session.awaitingAckIds.remove(frame.messageId)
+    }
+
+    private suspend fun sendPacket(
+        session: PeerSession,
+        packet: ResiliaPacket,
+        peerSenderId: String
+    ) {
+        val messageId = packet.message.id
+        messageStore.markPendingPeerAck(messageId, peerSenderId)
+
+        // El registro del pendiente puede suspender y cruzar el vencimiento.
+        if (!canForward(packet)) {
+            clearPending(session, messageId, peerSenderId)
+            return
+        }
+
+        session.awaitingAckIds.add(messageId)
+        // El receptor agrega el salto al guardar. Un fallo del canal conserva el pendiente.
+        send(session, TransferFrame(packet))
+    }
+
+    private suspend fun clearPending(session: PeerSession, messageId: String, peerSenderId: String) {
+        messageStore.clearPendingPeerAck(messageId, peerSenderId)
+        session.awaitingAckIds.remove(messageId)
+    }
+
+    private fun canForward(packet: ResiliaPacket): Boolean =
+        propagationPolicy.evaluate(packet) == PropagationDecision.ALLOWED
+}
