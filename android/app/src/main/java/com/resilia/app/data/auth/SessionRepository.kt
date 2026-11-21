@@ -3,6 +3,8 @@ package com.resilia.app.data.auth
 import java.io.IOException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class SessionRepository(
     private val store: SessionStore,
@@ -11,13 +13,16 @@ class SessionRepository(
 ) {
     private val mutation = Mutex()
     private val revocation = Mutex()
+    private val _current = MutableStateFlow<LoginResponse?>(null)
+    val current = _current.asStateFlow()
 
-    suspend fun restore(): LoginResponse? {
+    suspend fun restore(): LoginResponse? = mutation.withLock {
         val session = store.read().session
         if (session != null && !session.hasValidCredentials()) {
             throw SessionStorageException(IOException("Datos de sesión inválidos"))
         }
-        return session
+        _current.value = session
+        session
     }
 
     suspend fun login(username: String, password: String): LoginResponse {
@@ -25,6 +30,7 @@ class SessionRepository(
         if (!session.hasValidCredentials()) throw InvalidLoginResponseException()
         mutation.withLock {
             store.write(store.read().copy(session = session))
+            _current.value = session
         }
         return session
     }
@@ -35,6 +41,7 @@ class SessionRepository(
             val session = state.session ?: return@withLock
             store.write(state.copy(session = null,
                 pendingRevocations = (state.pendingRevocations + session.access_token).distinct()))
+            _current.value = null
         }
     }
 

@@ -1,0 +1,59 @@
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from ..auth import current_user, require_roles
+from ..database import get_db
+from ..models import CentralOutbox, MessageReception, ReceivedMessage, User
+from ..schemas.mobile import MobileUpdatesPage, OwnMessageStatusPage, OwnMessageStatusRequest
+from ..services.mobile_updates import cursor_position, updates_page
+from .messages import node_id
+
+
+router = APIRouter(tags=["sincronización móvil"], dependencies=[Depends(require_roles("UNIVERSITY_USER", "BRIGADIST", "OPERATOR", "ADMIN"))])
+Database = Annotated[Session, Depends(get_db)]
+Account = Annotated[User, Depends(current_user)]
+
+
+@router.get("/v1/sync/updates", response_model=MobileUpdatesPage)
+def mobile_updates(db: Database, user: Account,
+    cursor: Annotated[str | None, Query(max_length=1024)] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 50):
+    try:
+        after = cursor_position(cursor, user.id)
+        now = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+        return updates_page(db, after, limit, user.id, now)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="No se pudieron consultar las actualizaciones") from None
+
+
+@router.post("/v1/mobile/message-status", response_model=OwnMessageStatusPage)
+def own_message_status(payload: OwnMessageStatusRequest, db: Database, user: Account):
+    try:
+        owned = db.scalars(select(ReceivedMessage.id).where(
+            ReceivedMessage.id.in_(set(payload.message_ids)), ReceivedMessage.message["origin_id"].as_string() == user.id,
+        )).all()
+        items = []
+        for message_id in owned:
+            reception = db.scalars(select(MessageReception).where(MessageReception.message_id == message_id)
+                .order_by(MessageReception.accepted_at.desc(), MessageReception.receipt_id.desc()).limit(1)).first()
+            central = db.get(CentralOutbox, message_id)
+            confirmed = central and central.state == "DELIVERED" and central.ack_scope == "ACK_CENTRAL" and all((
+                central.central_receiver_id, central.central_receipt_id, central.central_accepted_at,
+            ))
+            items.append({"message_id": message_id,
+                "node": None if reception is None else {"scope": "ACK_NODE", "receiver_id": node_id,
+                    "receipt_id": reception.receipt_id, "accepted_at": reception.accepted_at},
+                "central": None if not confirmed else {"scope": "ACK_CENTRAL", "receiver_id": central.central_receiver_id,
+                    "receipt_id": central.central_receipt_id, "accepted_at": central.central_accepted_at},
+                "central_state": central.state if central else None, "central_reason": central.last_error if central else None,
+            })
+        return {"protocol_version": 1, "items": items}
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="No se pudo consultar el estado de los mensajes") from None

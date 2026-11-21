@@ -27,7 +27,8 @@ class PacketValidator(
     }
 
     fun validate(
-        packet: ResiliaPacket
+        packet: ResiliaPacket,
+        receivingPeer: Boolean = true,
     ): ProtocolRejectionReason? {
 
         val message = packet.message
@@ -51,7 +52,8 @@ class PacketValidator(
             return ProtocolRejectionReason.INVALID_FORMAT
         }
 
-        if (packet.transit.hopCount !in 0 until message.maxHops) {
+        val lastHop = message.maxHops - if (receivingPeer) 1 else 0
+        if (packet.transit.hopCount !in 0..lastHop) {
             return ProtocolRejectionReason.HOP_LIMIT
         }
 

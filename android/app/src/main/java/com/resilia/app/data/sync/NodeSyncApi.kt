@@ -1,0 +1,150 @@
+package com.resilia.app.data.sync
+
+import com.resilia.app.core.protocol.model.ResiliaPacket
+import java.io.IOException
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
+
+@Serializable
+data class UploadBatch(val protocol_version: Int = 1, val batch_id: String,
+    val sender_id: String, val messages: List<ResiliaPacket>)
+@Serializable
+data class UploadResult(val message_id: String? = null, val result: String,
+    val reason: String? = null, val ack_scope: String? = null,
+    val receipt_id: String? = null, val accepted_at: String? = null)
+@Serializable
+data class UploadResponse(val protocol_version: Int, val batch_id: String,
+    val receiver_id: String, val results: List<UploadResult>)
+@Serializable
+data class NodeReceipt(val scope: String, val receiver_id: String,
+    val receipt_id: String, val accepted_at: String)
+@Serializable
+data class OwnStatus(val message_id: String, val node: NodeReceipt? = null,
+    val central: NodeReceipt? = null, val central_state: String? = null, val central_reason: String? = null)
+@Serializable
+data class StatusResponse(val protocol_version: Int, val items: List<OwnStatus>)
+@Serializable
+private data class StatusRequest(val protocol_version: Int = 1, val message_ids: List<String>)
+@Serializable
+data class UpdatesResponse(val protocol_version: Int, val items: List<ResiliaPacket>,
+    val next_cursor: String, val has_more: Boolean)
+
+class SyncHttpException(val code: Int) : IOException(
+    if (code == 401 || code == 403) "El nodo no autorizó la sincronización; los datos siguen guardados."
+    else "El nodo no pudo completar la sincronización (HTTP $code)."
+)
+
+/** El token solo se envía al nodo configurado; no se siguen redirecciones. */
+class NodeSyncApi(
+    baseUrl: String,
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build(),
+) {
+    private val base = baseUrl.trimEnd('/')
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val mediaType = "application/json; charset=utf-8".toMediaType()
+
+    suspend fun upload(token: String, batch: UploadBatch): UploadResponse {
+        val response = decode<UploadResponse>(post("/v1/messages/batch", token, json.encodeToString(batch)))
+        requireResponse(response.protocol_version == 1 && response.batch_id == batch.batch_id &&
+            response.receiver_id.isNotBlank() && response.receiver_id.length <= 128 &&
+            response.results.size == batch.messages.size)
+        response.results.zip(batch.messages).forEach { (result, packet) ->
+            requireResponse(result.message_id == packet.message.id)
+            when (result.result) {
+                "ACCEPTED", "ALREADY_PRESENT" -> {
+                    requireResponse(result.ack_scope == "ACK_NODE")
+                    validateReceipt(NodeReceipt("ACK_NODE", response.receiver_id,
+                        result.receipt_id ?: "", result.accepted_at ?: ""), "ACK_NODE")
+                }
+                "REJECTED" -> requireResponse(!result.reason.isNullOrBlank() && result.ack_scope == null)
+                else -> throw IOException("Respuesta de lote inválida")
+            }
+        }
+        return response
+    }
+
+    suspend fun statuses(token: String, ids: List<String>): List<OwnStatus> {
+        val page = decode<StatusResponse>(post("/v1/mobile/message-status", token,
+            json.encodeToString(StatusRequest(message_ids = ids))))
+        requireResponse(page.protocol_version == 1 && page.items.size <= ids.size &&
+            page.items.map { it.message_id }.distinct().size == page.items.size)
+        page.items.forEach {
+            requireResponse(it.message_id in ids)
+            it.node?.let { receipt -> validateReceipt(receipt, "ACK_NODE") }
+            it.central?.let { receipt -> validateReceipt(receipt, "ACK_CENTRAL") }
+        }
+        return page.items
+    }
+
+    suspend fun updates(token: String, cursor: String?): UpdatesResponse {
+        val url = (base + "/v1/sync/updates").toHttpUrl().newBuilder().addQueryParameter("limit", "50")
+        cursor?.let { url.addQueryParameter("cursor", it) }
+        val page = decode<UpdatesResponse>(execute(Request.Builder().url(url.build())
+            .header("Authorization", "Bearer $token").get().build()))
+        requireResponse(page.protocol_version == 1 && page.items.size <= 50 &&
+            page.next_cursor.length in 1..1024 && (!page.has_more || page.next_cursor != cursor))
+        return page
+    }
+
+    private suspend fun post(path: String, token: String, body: String): String =
+        execute(Request.Builder().url(base + path).header("Authorization", "Bearer $token")
+            .post(body.toRequestBody(mediaType)).build())
+
+    private suspend fun execute(request: Request): String = suspendCancellableCoroutine { continuation ->
+        val call = client.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (continuation.isActive) continuation.resumeWithException(e)
+            }
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    val text = response.use {
+                        if (!it.isSuccessful) throw SyncHttpException(it.code)
+                        val source = it.body?.source() ?: throw IOException("Respuesta vacía del nodo")
+                        source.request(512L * 1024 + 1)
+                        val bytes = source.buffer.readByteArray(minOf(source.buffer.size, 512L * 1024 + 1))
+                        requireResponse(bytes.size <= 512 * 1024)
+                        Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                            .decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+                    }
+                    if (continuation.isActive) continuation.resume(text)
+                } catch (error: Exception) {
+                    if (continuation.isActive) continuation.resumeWithException(error)
+                }
+            }
+        })
+    }
+
+    private inline fun <reified T> decode(text: String): T = try { json.decodeFromString<T>(text) }
+        catch (error: Exception) { throw IOException("Respuesta de sincronización inválida", error) }
+
+    companion object {
+        fun validateReceipt(receipt: NodeReceipt, scope: String) {
+            requireResponse(receipt.scope == scope && receipt.receiver_id.isNotBlank() &&
+                receipt.receiver_id.length <= 128 && isUuid4(receipt.receipt_id) &&
+                runCatching { Instant.parse(receipt.accepted_at) }.isSuccess)
+        }
+        private fun isUuid4(value: String) = runCatching {
+            val id = UUID.fromString(value)
+            id.version() == 4 && id.toString() == value.lowercase()
+        }.getOrDefault(false)
+        private fun requireResponse(condition: Boolean) {
+            if (!condition) throw IOException("Respuesta de sincronización inválida")
+        }
+    }
+}

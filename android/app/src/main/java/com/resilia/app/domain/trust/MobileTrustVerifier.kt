@@ -6,10 +6,7 @@ import com.resilia.app.core.protocol.model.SignatureAlgorithm
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
-import java.security.KeyFactory
 import java.security.PublicKey
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
 enum class TrustVerificationStatus {
@@ -23,7 +20,9 @@ data class TrustedKeyEntry(
     val keyId: String,
     val publicKey: PublicKey,
     val issuerRole: String,
-    val revoked: Boolean = false
+    val revoked: Boolean = false,
+    val allowedTypes: Set<ResiliaMessageType> = emptySet(),
+    val allowedReceiptScopes: Set<String> = emptySet(),
 )
 
 interface TrustedKeyStore {
@@ -47,15 +46,9 @@ class InMemoryTrustedKeyStore(
     }
 
     companion object {
-        // Prefijo ASN.1 X.509 estándar para claves públicas Ed25519 crudas de 32 bytes
-        private val ED25519_X509_PREFIX = byteArrayOf(
-            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
-        )
-
         fun publicKeyFromRaw32Bytes(raw32Bytes: ByteArray): PublicKey {
             require(raw32Bytes.size == 32) { "Una clave pública Ed25519 debe tener 32 bytes" }
-            val x509Bytes = ED25519_X509_PREFIX + raw32Bytes
-            return KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(x509Bytes))
+            return Ed25519Verification.publicKey(raw32Bytes)
         }
     }
 }
@@ -84,10 +77,7 @@ class MobileTrustVerifier(
         val canonicalBytes = canonicalBytesWithoutSignature(message)
 
         return try {
-            val verifier = Signature.getInstance("Ed25519")
-            verifier.initVerify(trustedKey.publicKey)
-            verifier.update(canonicalBytes)
-            if (verifier.verify(sigBytes)) {
+            if (Ed25519Verification.verify(trustedKey.publicKey, sigBytes, canonicalBytes)) {
                 TrustVerificationStatus.VERIFIED
             } else {
                 TrustVerificationStatus.INVALID_SIGNATURE
@@ -102,6 +92,13 @@ class MobileTrustVerifier(
         val requiresAuthority = message.type == ResiliaMessageType.NOTICE ||
                 message.type == ResiliaMessageType.DELIVERY_RECEIPT
         if (!requiresAuthority) return false
+        val signature = message.signature ?: return false
+        val key = keyStore.findActiveKey(signature.keyId) ?: return false
+        if (message.type !in key.allowedTypes) return false
+        if (message.type == ResiliaMessageType.DELIVERY_RECEIPT) {
+            val scope = (message.payload["scope"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            if (scope !in key.allowedReceiptScopes) return false
+        }
         return verify(message) == TrustVerificationStatus.VERIFIED
     }
 
@@ -114,7 +111,9 @@ class MobileTrustVerifier(
 
     private fun decodeBase64UrlStrict(value: String): ByteArray? {
         if (value.isBlank() || !BASE64_URL_REGEX.matches(value)) return null
-        return runCatching { Base64.getUrlDecoder().decode(value) }.getOrNull()
+        return runCatching { Base64.getUrlDecoder().decode(value).takeIf {
+            Base64.getUrlEncoder().withoutPadding().encodeToString(it) == value
+        } }.getOrNull()
     }
 
     companion object {

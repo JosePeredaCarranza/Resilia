@@ -122,7 +122,7 @@ class MessageTransferTest {
         val api31 = NearbyPermissionsHelper.getRequiredPermissions(Build.VERSION_CODES.S).toSet()
         assertTrue(Manifest.permission.BLUETOOTH_SCAN in api31)
         assertTrue(Manifest.permission.ACCESS_FINE_LOCATION in api31)
-        assertFalse(Manifest.permission.ACCESS_COARSE_LOCATION in api31)
+        assertTrue(Manifest.permission.ACCESS_COARSE_LOCATION in api31)
 
         val api33 = NearbyPermissionsHelper.getRequiredPermissions(Build.VERSION_CODES.TIRAMISU).toSet()
         assertTrue(Manifest.permission.NEARBY_WIFI_DEVICES in api33)

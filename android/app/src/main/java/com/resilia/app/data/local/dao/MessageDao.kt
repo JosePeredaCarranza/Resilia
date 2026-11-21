@@ -16,7 +16,7 @@ interface MessageDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertMessageIfAbsent(message: MessageEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertReceiptEvent(event: ReceiptEventEntity): Long
 
     @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
@@ -79,6 +79,16 @@ interface MessageDao {
 
     @Query("SELECT * FROM receipt_events WHERE message_id = :messageId ORDER BY recorded_at ASC")
     suspend fun getReceiptEventsForMessage(messageId: String): List<ReceiptEventEntity>
+
+    @Transaction
+    suspend fun recordAck(event: ReceiptEventEntity) {
+        if (getById(event.messageId) == null || insertReceiptEvent(event) == -1L) return
+        when (event.ackScope) {
+            "ACK_PEER" -> incrementPeerAck(event.messageId)
+            "ACK_NODE" -> markNodeAck(event.messageId)
+            "ACK_CENTRAL" -> markCentralAck(event.messageId)
+        }
+    }
 
     @Transaction
     suspend fun persistIncomingMessage(

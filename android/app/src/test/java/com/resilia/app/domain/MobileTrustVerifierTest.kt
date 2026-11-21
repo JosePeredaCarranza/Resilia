@@ -51,7 +51,8 @@ class MobileTrustVerifierTest {
     fun `distingue UNSIGNED, VERIFIED, UNVERIFIED_KEY e INVALID_SIGNATURE`() {
         val keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val keyStore = InMemoryTrustedKeyStore(
-            listOf(TrustedKeyEntry(keyId = "unmsm-key-1", publicKey = keyPair.public, issuerRole = "OPERATOR"))
+            listOf(TrustedKeyEntry(keyId = "unmsm-key-1", publicKey = keyPair.public, issuerRole = "OPERATOR",
+                allowedTypes = setOf(ResiliaMessageType.NOTICE)))
         )
         val verifier = MobileTrustVerifier(keyStore)
 
@@ -71,6 +72,9 @@ class MobileTrustVerifierTest {
 
         assertEquals(TrustVerificationStatus.VERIFIED, verifier.verify(validSignedMsg))
         assertTrue(verifier.isAuthorizedInstitutionalMessage(validSignedMsg))
+        keyStore.registerKey(TrustedKeyEntry("unmsm-key-1", keyPair.public, "OPERATOR"))
+        assertEquals(TrustVerificationStatus.VERIFIED, verifier.verify(validSignedMsg))
+        assertFalse(verifier.isAuthorizedInstitutionalMessage(validSignedMsg))
 
         // 3. Clave desconocida -> UNVERIFIED_KEY (nunca se marca verificado por tener firma)
         val unknownKeyMsg = sampleNotice(MessageSignature(SignatureAlgorithm.ED25519, "clave-falsa", sigBase64Url))

@@ -18,6 +18,7 @@ import androidx.room.PrimaryKey
     ],
     indices = [
         Index(value = ["message_id"]),
+        Index(value = ["event_key"], unique = true),
         Index(value = ["ack_scope", "receiver_id"])
     ]
 )
@@ -42,5 +43,9 @@ data class ReceiptEventEntity(
     val hopCount: Int,
 
     @ColumnInfo(name = "recorded_at")
-    val recordedAt: String
-)
+    val recordedAt: String,
+
+) {
+    @ColumnInfo(name = "event_key", defaultValue = "''")
+    var eventKey: String = "$messageId|$ackScope|$receiverId"
+}

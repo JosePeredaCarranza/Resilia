@@ -254,6 +254,7 @@ fun PedirSosScreen(
 
             Button(
                 onClick = onEnviarSosClick,
+                enabled = !state.isSubmitting,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(26.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = SosRedPrimary)
@@ -262,7 +263,7 @@ fun PedirSosScreen(
             }
 
             Text(
-                text = "Se enviará sin internet de inmediato",
+                text = state.errorMessage ?: "Se guardará en el teléfono y se enviará cuando haya conexión.",
                 color = SosTextGray,
                 fontSize = 12.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally)

@@ -26,6 +26,7 @@ class MessageRepository(
                     peerAcknowledgements = entity.ackPeerCount,
                     acknowledgedByNode = entity.ackNode,
                     acknowledgedByCentral = entity.ackCentral,
+                    verificationStatus = entity.verificationStatus,
                 )
             }
         }
@@ -52,7 +53,7 @@ class MessageRepository(
         )
         val event = ReceiptEventEntity(
             messageId = entity.id,
-            ackScope = AckScope.ACK_PEER.name,
+            ackScope = "LOCAL_SAVED",
             receiverId = entity.originId,
             receiptId = null,
             hopCount = 0,
@@ -81,7 +82,7 @@ class MessageRepository(
         )
         val event = ReceiptEventEntity(
             messageId = entity.id,
-            ackScope = AckScope.ACK_PEER.name,
+            ackScope = "RECEIVED_PEER",
             receiverId = fromPeerId,
             receiptId = null,
             hopCount = entity.minHopCount,
@@ -118,12 +119,7 @@ class MessageRepository(
         recordedAtIso: String
     ) {
         val current = messageDao.getById(messageId) ?: return
-        when (scope) {
-            AckScope.ACK_PEER -> messageDao.incrementPeerAck(messageId)
-            AckScope.ACK_NODE -> messageDao.markNodeAck(messageId)
-            AckScope.ACK_CENTRAL -> messageDao.markCentralAck(messageId)
-        }
-        messageDao.insertReceiptEvent(
+        messageDao.recordAck(
             ReceiptEventEntity(
                 messageId = messageId,
                 ackScope = scope.name,

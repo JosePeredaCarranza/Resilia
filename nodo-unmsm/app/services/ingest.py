@@ -8,6 +8,7 @@ from ..repositories.central_outbox import enqueue
 from ..repositories.messages import store_message
 from ..schemas.messages import BatchResult, MessageBatch, MessageResult, packet_message_id
 from .message_validation import validate_packet
+from .mobile_updates import publish_notice
 
 
 def ingest_batch(db: Session, batch: MessageBatch, receiver_id: str) -> BatchResult:
@@ -39,6 +40,8 @@ def ingest_batch(db: Session, batch: MessageBatch, receiver_id: str) -> BatchRes
             accepted_at=accepted_at,
         ))
         enqueue(db, message_id, packet.hop_count, accepted_at)
+        if packet.message["type"] == "NOTICE":
+            publish_notice(db, message_id)
         results.append(MessageResult(
             message_id=message_id,
             result=result,

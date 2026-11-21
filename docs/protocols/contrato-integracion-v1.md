@@ -283,13 +283,14 @@ Una clave desconocida se marca `UNVERIFIED_KEY` en el registro de seguridad; no 
 
 ### 8.4. Descarga de actualizaciones
 
-`GET /v1/sync/updates?cursor=<cursor>` devuelve un objeto versionado con `items` (avisos y comprobantes) y `next_cursor`.
+`GET /v1/sync/updates?cursor=<cursor>&limit=50` devuelve un objeto versionado con `items`, `next_cursor` y `has_more`. Requiere el token de una cuenta interna activa.
 
 ```json
 {
   "protocol_version": 1,
   "items": [],
-  "next_cursor": "cursor-opaco-001"
+  "next_cursor": "cursor-opaco-001",
+  "has_more": false
 }
 ```
 
@@ -298,6 +299,9 @@ Cada elemento no vacío de `items` tendrá el formato de paquete de la sección 
 - El receptor debe guardar primero los elementos y después avanzar su cursor.
 - Los elementos descargados se entregarán al motor P2P si corresponde propagarlos.
 - Cada destino tendrá su propio cursor y estados de entrega; no se reutilizará el mismo estado para UNMSM y servidor externo.
+- Una página vacía puede tener `has_more: true` si omite mensajes vencidos; el cliente continúa con su cursor.
+
+La primera implementación del nodo publica paquetes `NOTICE` conservando mensaje y saltos. Un aviso sin firma autorizada conserva el estado **no verificado**. La emisión y publicación de `DELIVERY_RECEIPT` firmados depende de R2 y no se simula con respuestas HTTP. El [contrato móvil implementado](../backend/sincronizacion-movil.md) documenta paginación, privacidad y la consulta autenticada de acuses propios mediante `POST /v1/mobile/message-status`. Estos estados HTTP no se retransmiten como comprobantes firmados.
 
 El esquema detallado de los avisos institucionales, los filtros y la paginación administrativa se documentará en la API del centro de comando.
 

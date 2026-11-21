@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.CancellationException
 
 class CreateLocalMessageUseCase(
     private val messageRepository: MessageRepository,
@@ -23,7 +24,9 @@ class CreateLocalMessageUseCase(
             return LocalCreationResult.ValidationError(validationError)
         }
 
-        val originId = originIdProvider().trim()
+        val originId = try { originIdProvider().trim() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { return LocalCreationResult.StorageError("No se pudo leer la cuenta local") }
         if (originId.isEmpty() || originId.length > 128) {
             return LocalCreationResult.ValidationError("Identificador de emisor inválido")
         }
@@ -35,7 +38,13 @@ class CreateLocalMessageUseCase(
         }
 
         val nowIso = DateTimeFormatter.ISO_INSTANT.format(now.truncatedTo(ChronoUnit.SECONDS))
-        val storageResult = messageRepository.storeLocalMessage(packet, nowIso)
+        val storageResult = try {
+            messageRepository.storeLocalMessage(packet, nowIso)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return LocalCreationResult.StorageError("No se pudo guardar el mensaje en el dispositivo")
+        }
 
         return if (storageResult == DeduplicationResult.ACCEPTED) {
             LocalCreationResult.Success(packet)
@@ -58,7 +67,7 @@ class CreateLocalMessageUseCase(
         if (loc != null) {
             if (loc.lat !in -90.0..90.0) return "Latitud fuera de rango [-90, 90]"
             if (loc.lon !in -180.0..180.0) return "Longitud fuera de rango [-180, 180]"
-            if (loc.accuracyMeters != null && loc.accuracyMeters < 0.0) {
+            if (loc.accuracyMeters != null && (!loc.accuracyMeters.isFinite() || loc.accuracyMeters < 0.0)) {
                 return "La precisión GPS no puede ser negativa"
             }
         }

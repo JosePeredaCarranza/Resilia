@@ -34,6 +34,7 @@ fun MainScreens(
     val connectedActions = actions.copy(
         onCheckIn = actions.onCheckIn ?: { destination = MainDestination.CHECK_IN },
         onOfflineData = actions.onOfflineData ?: { destination = MainDestination.OFFLINE_DATA },
+        onReports = actions.onReports ?: { destination = MainDestination.HOME; homeTab = HomeTab.SENT },
     )
     val goBack = {
         destination = if (destination == MainDestination.OFFLINE_DATA) MainDestination.PROFILE
@@ -51,7 +52,9 @@ fun MainScreens(
                     MainDestination.HOME -> HomeScreen(state, homeTab, { homeTab = it }, onRetry, connectedActions)
                     MainDestination.PROFILE -> ProfileScreen(user, state.messages.condition, connectedActions)
                     MainDestination.CHECK_IN -> CheckInRoute(checkIn, goBack)
-                    MainDestination.OFFLINE_DATA -> OfflineDataRoute(offlineData, goBack)
+                    MainDestination.OFFLINE_DATA -> OfflineDataRoute(offlineData?.copy(onOpenMessages = {
+                        destination = MainDestination.HOME; homeTab = HomeTab.SENT
+                    }), goBack)
                 }
             }
         }

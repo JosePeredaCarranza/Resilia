@@ -54,7 +54,7 @@ fun HomeScreen(
                 } else {
                     val messages = state.messages.forTab(selectedTab)
                     if (selectedTab == HomeTab.NOTICES && messages.isNotEmpty()) {
-                        item("notice-status") { SavedNoticesBanner(state.connection.isOnline) }
+                        item("notice-status") { SavedNoticesBanner(state.connection.isOnline, messages.all { it.isVerified }) }
                     }
                     items(messages, key = { it.id }) { message ->
                         val onClick = actions.onMessageDetail?.let { open -> { open(message.id) } }

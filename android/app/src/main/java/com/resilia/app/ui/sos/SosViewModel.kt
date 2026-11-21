@@ -12,6 +12,7 @@ import com.resilia.app.domain.creation.LocalCreationResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -30,7 +31,8 @@ data class SosUiState(
     val historialAlertas: List<StoredMessage> = emptyList(),
     val pantallaActual: String = "FORMULARIO",
     val isSubmitting: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val selectedMessage: StoredMessage? = null,
 )
 
 class SosViewModel(
@@ -45,7 +47,8 @@ class SosViewModel(
         viewModelScope.launch {
             messageRepository?.observeStoredMessages()?.collect { lista ->
                 val soloSos = lista.filter { it.message.type == ResiliaMessageType.SOS }
-                _state.update { it.copy(historialAlertas = soloSos) }
+                _state.update { current -> current.copy(historialAlertas = soloSos,
+                    selectedMessage = lista.firstOrNull { it.message.id == current.codigoSeguimiento }) }
             }
         }
     }
@@ -116,7 +119,10 @@ class SosViewModel(
             append(" | Heridos: $heridosFinal | Personas: $cantFinal | Vulnerables: $vulnerablesFinal")
         }
 
-        val useCase = createLocalMessageUseCase ?: return
+        val useCase = createLocalMessageUseCase ?: run {
+            _state.update { it.copy(errorMessage = "No se pudo preparar el almacenamiento local") }
+            return
+        }
 
         viewModelScope.launch {
             _state.update { it.copy(isSubmitting = true, errorMessage = null) }
@@ -138,10 +144,13 @@ class SosViewModel(
                             .format(instant)
                     }.getOrDefault(msg.createdAt)
 
+                    val storedMessage = messageRepository?.observeStoredMessages()?.first()
+                        ?.firstOrNull { stored -> stored.message.id == msg.id }
                     _state.update {
                         it.copy(
                             isSubmitting = false,
                             codigoSeguimiento = msg.id,
+                            selectedMessage = storedMessage,
                             horaEnvio = horaLocal,
                             referencia = refFinal.ifEmpty { "Sin referencia adicional" },
                             incidenteSeleccionado = incFinal,
@@ -162,11 +171,27 @@ class SosViewModel(
     }
 
     fun irAFormulario() {
-        _state.update { it.copy(pantallaActual = "FORMULARIO", errorMessage = null) }
+        _state.value = SosUiState()
     }
 
     fun irATrazabilidad() {
         _state.update { it.copy(pantallaActual = "TRAZABILIDAD") }
+    }
+
+    fun openMessage(id: String) {
+        _state.value = SosUiState(codigoSeguimiento = id, pantallaActual = "TRAZABILIDAD")
+        viewModelScope.launch {
+            val stored = messageRepository?.observeStoredMessages()?.first()?.firstOrNull { it.message.id == id }
+                ?: return@launch
+            val message = stored.message
+            fun text(key: String) = message.payload[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+            _state.update {
+                if (it.codigoSeguimiento != id) it else it.copy(selectedMessage = stored,
+                    referencia = text("building"), incidenteSeleccionado = text("description").ifBlank {
+                        text("condition").ifBlank { text("title") }
+                    }, horaEnvio = message.createdAt)
+            }
+        }
     }
 
     fun irAAcercaDe() {

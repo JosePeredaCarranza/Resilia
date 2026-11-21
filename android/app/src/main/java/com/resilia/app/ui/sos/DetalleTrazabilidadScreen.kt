@@ -75,7 +75,7 @@ fun DetalleTrazabilidadScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "TIPO: EMERGENCIA SOS  ·  #${state.codigoSeguimiento}",
+                        text = "TIPO: ${state.selectedMessage?.message?.type?.name.orEmpty()}  ·  #${state.codigoSeguimiento}",
                         color = SosRedAccent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -87,16 +87,16 @@ fun DetalleTrazabilidadScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${state.incidenteSeleccionado} · Heridos: ${state.hayHeridos} · Personas: ${state.cantidadPersonas}",
+                        text = state.incidenteSeleccionado,
                         color = SosTextGray,
                         fontSize = 13.sp
                     )
                 }
             }
 
-            TarjetaTransitoMesh()
+            TarjetaTransitoMesh(state.selectedMessage)
 
-            TarjetaLineaTiempoTrazabilidad(hora = state.horaEnvio)
+            TarjetaLineaTiempoTrazabilidad(hora = state.horaEnvio, message = state.selectedMessage)
         }
     }
 }

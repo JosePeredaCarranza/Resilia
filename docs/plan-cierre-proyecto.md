@@ -27,6 +27,8 @@ El [contrato de autenticación y almacenamiento móvil](android/autenticacion.md
 
 ## Plan de trabajo pendiente
 
+**Actualización móvil — 20/11/2026, [Issue #49](https://github.com/JosePeredaCarranza/Resilia/issues/49):** José asumió la integración móvil pendiente con autorización expresa, conservando el reparto de interfaces y la autoría de los features anteriores. Esta entrega conecta SOS/Check-in, ViewModels, Room, motor/Nearby, servicio foreground y HTTP con el nodo. Corrige JCS, acuses atómicos/idempotentes y añade descarga persistente de avisos y consulta privada de acuses. La [evidencia y pendientes móviles](android/integracion-movil.md) distinguen pruebas en emulador de validación Nearby física. No cierra automáticamente tareas R1/R2, pantallas faltantes, cuotas ni la demostración final. La revisión histórica por autor que sigue se conserva como referencia de sus hallazgos.
+
 **Entrega de servicios J3 — [Issue #42](https://github.com/JosePeredaCarranza/Resilia/issues/42):** el [contrato de sesión web](web/sesion-servicios.md) documenta login/cuenta/cierre, persistencia local, revocaciones pendientes, permisos y cliente autenticado para J2. El consumo desde las pantallas conserva sus responsables; las consultas necesitan integrar la API del PR #41. La entrega no marca realizada la conexión de la interfaz ni las operaciones de R3.
 
 ### 1. Alcance y situación real

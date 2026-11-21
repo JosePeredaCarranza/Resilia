@@ -62,6 +62,7 @@ private fun StoredMessage.toCard(now: Instant): HomeMessage {
         delivery = if (isLocalOrigin) deliveryLabels(now) else emptyList(),
         time = relativeTime(Instant.parse(message.createdAt), now),
         origin = message.originId,
+        isVerified = verificationStatus == "VERIFIED_AUTHORIZED",
     )
 }
 

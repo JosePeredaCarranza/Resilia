@@ -33,8 +33,12 @@ internal class PeerInventoryExchange(
     }
 
     suspend fun receivePage(session: PeerSession, frame: InventoryFrame): Progress {
-        if (session.inventoryCompleted || frame.items.size > PAGE_SIZE) {
+        if (frame.items.size > PAGE_SIZE) {
             return Progress.WAITING
+        }
+        if (session.inventoryCompleted) {
+            session.remoteInventory.clear()
+            session.inventoryCompleted = false
         }
 
         if ((frame.hasMore && frame.items.isEmpty()) ||

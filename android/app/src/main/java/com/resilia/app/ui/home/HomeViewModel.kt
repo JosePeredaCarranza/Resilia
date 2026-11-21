@@ -50,7 +50,12 @@ class HomeViewModel(
                         PeerConnectionState.CONNECTED)
                 })
             }
-            return HomeViewModel(app.messages.observeStoredMessages(), connection) as T
+            val messages = combine(app.messages.observeStoredMessages(), app.sessions.current, app.trustReady) { stored, session, trusted ->
+                stored.filter { !it.isLocalOrigin || it.message.originId == session?.user?.id }
+                    .map { it.copy(isLocalOrigin = it.message.originId == session?.user?.id,
+                        verificationStatus = if (trusted) it.verificationStatus else "UNVERIFIED") }
+            }
+            return HomeViewModel(messages, connection) as T
         }
     }
 }

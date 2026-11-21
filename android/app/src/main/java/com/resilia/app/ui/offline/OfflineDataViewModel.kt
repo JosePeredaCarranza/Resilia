@@ -11,6 +11,8 @@ import com.resilia.app.data.repository.StoredMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
@@ -21,7 +23,8 @@ class OfflineDataViewModel(
     private val messageRepository: MessageRepository,
     private val preferencesStore: OfflinePreferencesStore,
     private val onRequestManualSync: (suspend () -> Result<Instant>)? = null,
-    private val allocatedBytes: Long = DEFAULT_ALLOCATED_BYTES
+    private val allocatedBytes: Long = DEFAULT_ALLOCATED_BYTES,
+    lastSync: Flow<Instant?> = flowOf(null),
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -30,6 +33,16 @@ class OfflineDataViewModel(
     val state = _state.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            lastSync.collect { instant -> _state.update {
+                it.copy(lastSyncedAt = instant, syncStatus = when {
+                    it.syncStatus == OfflineSyncStatus.SYNCING -> it.syncStatus
+                    it.resources.any { resource -> resource.pendingCount > 0 } -> OfflineSyncStatus.READY
+                    instant != null -> OfflineSyncStatus.UP_TO_DATE
+                    else -> OfflineSyncStatus.WAITING_FOR_CONNECTION
+                })
+            } }
+        }
         viewModelScope.launch {
             combine(
                 messageRepository.observeStoredMessages(),
@@ -80,8 +93,9 @@ class OfflineDataViewModel(
                     _state.update {
                         it.copy(
                             lastSyncedAt = syncedAt,
-                            syncStatus = OfflineSyncStatus.UP_TO_DATE,
-                            feedbackMessage = "Sincronización completada."
+                            syncStatus = if (it.resources.any { resource -> resource.pendingCount > 0 })
+                                OfflineSyncStatus.READY else OfflineSyncStatus.UP_TO_DATE,
+                            feedbackMessage = "Consulta del nodo completada. Los acuses indican qué mensajes fueron recibidos."
                         )
                     }
                 },
@@ -116,19 +130,19 @@ class OfflineDataViewModel(
                 kind = OfflineResourceKind.NOTICES,
                 enabled = OfflineResourceKind.NOTICES in enabledSet,
                 savedCount = notices.size,
-                pendingCount = notices.count { it.status == LocalMessageStatus.PENDING }
+                pendingCount = notices.count { !it.acknowledgedByNode && it.isLocalOrigin }
             ),
             OfflineResource(
                 kind = OfflineResourceKind.EMERGENCY,
                 enabled = OfflineResourceKind.EMERGENCY in enabledSet,
                 savedCount = emergencies.size,
-                pendingCount = emergencies.count { it.status == LocalMessageStatus.PENDING }
+                pendingCount = emergencies.count { !it.acknowledgedByNode && it.isLocalOrigin }
             ),
             OfflineResource(
                 kind = OfflineResourceKind.P2P_MESSAGES,
                 enabled = OfflineResourceKind.P2P_MESSAGES in enabledSet,
                 savedCount = p2pMessages.size,
-                pendingCount = p2pMessages.count { it.status == LocalMessageStatus.PENDING }
+                pendingCount = p2pMessages.count { !it.acknowledgedByNode && it.isLocalOrigin }
             )
         )
 
@@ -136,8 +150,12 @@ class OfflineDataViewModel(
             Json.encodeToString(stored.message).toByteArray(Charsets.UTF_8).size.toLong()
         }
 
-        val hasPending = messages.any { it.status == LocalMessageStatus.PENDING }
-        val status = if (hasPending) OfflineSyncStatus.READY else OfflineSyncStatus.UP_TO_DATE
+        val hasPending = messages.any { !it.acknowledgedByNode && it.isLocalOrigin }
+        val status = when {
+            hasPending -> OfflineSyncStatus.READY
+            _state.value.lastSyncedAt != null -> OfflineSyncStatus.UP_TO_DATE
+            else -> OfflineSyncStatus.WAITING_FOR_CONNECTION
+        }
 
         return OfflineDataUiState(
             usedBytes = usedBytes,
@@ -151,11 +169,12 @@ class OfflineDataViewModel(
     class Factory(
         private val messageRepository: MessageRepository,
         private val preferencesStore: OfflinePreferencesStore,
-        private val onRequestManualSync: (suspend () -> Result<Instant>)? = null
+        private val onRequestManualSync: (suspend () -> Result<Instant>)? = null,
+        private val lastSync: Flow<Instant?> = flowOf(null),
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return OfflineDataViewModel(messageRepository, preferencesStore, onRequestManualSync) as T
+            return OfflineDataViewModel(messageRepository, preferencesStore, onRequestManualSync, lastSync = lastSync) as T
         }
     }
 

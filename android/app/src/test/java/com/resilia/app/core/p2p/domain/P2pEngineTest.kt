@@ -15,6 +15,23 @@ import java.time.ZoneOffset
 
 class P2pEngineTest {
 
+    @Test
+    fun newMessagesAreExchangedWithoutDisconnectingThePeer() = runTest {
+        val a = device("A")
+        val b = device("B")
+        connect(a, b)
+        val packet = sos()
+        a.store.acceptIncoming(packet, hasher.hash(packet.message), hasher.canonicalContent(packet.message),
+            "local", SignatureVerification.UNVERIFIED)
+        a.engine.refreshPeer("B")
+        pump(a, b)
+        assertEquals(packet.message, b.store.getPackets(listOf(packet.message.id)).single().message)
+        a.engine.refreshPeer("B")
+        b.engine.refreshPeer("A")
+        pump(a, b)
+        assertEquals(1, b.store.getInventory().size)
+    }
+
     private val clock = Clock.fixed(
         Instant.parse("2026-10-31T12:00:00Z"),
         ZoneOffset.UTC

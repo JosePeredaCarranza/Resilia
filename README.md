@@ -6,7 +6,7 @@ RESILIA integra una aplicación Android con almacenamiento local y comunicación
 
 ## Estado y plan de cierre
 
-La base Android, los modelos de mensajes, Room, los módulos de Nearby y motor P2P, el login por usuario y contraseña, Inicio/Perfil, la recepción persistente de lotes en el nodo y una primera web están implementados. Falta completar las integraciones reales, los servicios y las comprobaciones del MVP.
+La base Android, el login persistente, Inicio/Perfil, SOS/Check-in, Room, motor/Nearby y sincronización HTTP con el nodo están conectados en la [entrega de integración móvil](docs/android/integracion-movil.md). Incluye servicio P2P en segundo plano, descarga de avisos y acuses independientes. Se han probado en emulador y contra el nodo real; Nearby entre teléfonos físicos sigue pendiente. La central real, confianza institucional, operaciones e integración web y otras comprobaciones del MVP todavía requieren trabajo.
 
 El **[plan de cierre e integración](docs/plan-cierre-proyecto.md)** reúne:
 
@@ -54,7 +54,7 @@ Resilia/
 | Android | Kotlin, Jetpack Compose y MVVM |
 | Comunicación P2P | Google Nearby Connections |
 | Persistencia móvil | Room sobre SQLite |
-| Cliente HTTP Android | Retrofit y OkHttp, conforme a los contratos adoptados; el login actual utiliza OkHttp |
+| Cliente HTTP Android | OkHttp para autenticación y sincronización del nodo |
 | Nodo y servidor central | Python, FastAPI y Uvicorn |
 | Bases de datos de los servicios | PostgreSQL |
 | Centro de comando | React, TypeScript y Vite |
