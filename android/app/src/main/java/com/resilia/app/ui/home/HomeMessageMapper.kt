@@ -17,7 +17,7 @@ internal fun homeMessages(messages: List<StoredMessage>, now: Instant): HomeMess
         !it.isLocalOrigin && it.status != LocalMessageStatus.EXPIRED &&
             Instant.parse(it.message.expiresAt) > now
     }
-    val currentCondition = own.firstOrNull()?.takeIf {
+    val currentCondition = own.firstOrNull {
         it.message.type == ResiliaMessageType.CHECK_IN &&
             it.status != LocalMessageStatus.EXPIRED && Instant.parse(it.message.expiresAt) > now
     }?.text("condition")
@@ -63,6 +63,9 @@ private fun StoredMessage.toCard(now: Instant): HomeMessage {
         time = relativeTime(Instant.parse(message.createdAt), now),
         origin = message.originId,
         isVerified = verificationStatus == "VERIFIED_AUTHORIZED",
+        type = message.type,
+        summary = if (message.type == ResiliaMessageType.CHECK_IN) text("condition").orEmpty() else description,
+        createdAt = Instant.parse(message.createdAt),
     )
 }
 

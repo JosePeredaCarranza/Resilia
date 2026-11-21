@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import com.resilia.app.data.local.ResiliaDatabase
+import com.resilia.app.data.local.ReportPhotos
 import com.resilia.app.data.network.NetworkMonitor
 import com.resilia.app.data.repository.MessageRepository
 import com.resilia.app.p2p.transport.GoogleNearbyTransportManager
@@ -19,6 +20,9 @@ import com.resilia.app.data.p2p.RoomMessageStore
 import com.resilia.app.data.p2p.ResourcePolicy
 import com.resilia.app.data.p2p.StoredTrustUpdater
 import com.resilia.app.data.preferences.OfflinePreferencesRepository
+import com.resilia.app.data.preferences.MobileSettingsStore
+import com.resilia.app.data.preferences.ReportLocation
+import com.resilia.app.data.preferences.EmergencyNotifications
 import com.resilia.app.data.sync.*
 import com.resilia.app.domain.creation.CreateLocalMessageUseCase
 import com.resilia.app.domain.trust.*
@@ -29,6 +33,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 
 class ResiliaApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -41,6 +46,8 @@ class ResiliaApplication : Application() {
     val transport by lazy { GoogleNearbyTransportManager(this) }
     val network by lazy { NetworkMonitor(this) }
     val preferences by lazy { OfflinePreferencesRepository(this) }
+    val mobileSettings by lazy { MobileSettingsStore(this) }
+    val reportPhotos by lazy { ReportPhotos(this) }
     val senderId by lazy { InstallationIdentity.read(this) }
     val trust by lazy { MobileTrustVerifier(FileTrustedKeyStore(File(noBackupFilesDir, "trusted-keys.json"))) }
     private val _trustReady = MutableStateFlow(false)
@@ -49,7 +56,10 @@ class ResiliaApplication : Application() {
         StoredTrustUpdater(database, messages, trust).refresh()
         _trustReady.value = true
     } }
-    val creation by lazy { CreateLocalMessageUseCase(messages, { sessions.current.value?.user?.id.orEmpty() }) }
+    val creation by lazy {
+        CreateLocalMessageUseCase(messages, { sessions.current.value?.user?.id.orEmpty() },
+            locationProvider = ReportLocation(this, mobileSettings)::read)
+    }
     val synchronizer by lazy {
         HttpSynchronizer(database, messages, sessions, NodeSyncApi(BuildConfig.AUTH_BASE_URL), trust,
             preferences, senderId, BuildConfig.AUTH_BASE_URL.trimEnd('/'))
@@ -92,6 +102,18 @@ class ResiliaApplication : Application() {
                 if (sessions.current.value != null) {
                     scheduler.request(force = true)
                     retryRevocations()
+                }
+            }
+        }
+        applicationScope.launch {
+            val notifier = EmergencyNotifications(this@ResiliaApplication, mobileSettings)
+            sessions.current.map { it?.user?.id }.distinctUntilChanged().collectLatest { owner ->
+                if (owner == null) return@collectLatest
+                var known: Set<String>? = null
+                messages.observeStoredMessages().collect { stored ->
+                    val received = stored.filter { !it.isLocalOrigin && it.message.originId != owner }
+                    known?.let { ids -> notifier.show(received.filter { it.message.id !in ids }) }
+                    known = received.mapTo(mutableSetOf()) { it.message.id }
                 }
             }
         }

@@ -53,7 +53,8 @@ fun CheckInScreen(
 ) {
     Column(modifier.fillMaxSize().background(ResiliaColors.AppBackground)) {
         FeatureHeader("Check-in / Estado personal", onBack,
-            modifier = Modifier.background(Color(0xFF1F2730)), fontFamily = checkInFont)
+            modifier = Modifier.background(ResiliaColors.Card).statusBarsPadding().padding(top = 8.dp),
+            fontFamily = checkInFont)
         Box(Modifier.weight(1f)) {
             CheckInLandscape(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(280.dp))
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -104,9 +105,9 @@ fun CheckInScreen(
         }
         FeatureButton(if (state.isSubmitting) "REGISTRANDO…" else "REGISTRAR MI ESTADO",
             enabled = state.selectedStatus != null && !state.isSubmitting,
-            color = ResiliaColors.Accent, contentColor = ResiliaColors.AppBackground,
+            color = ResiliaColors.Accent, contentColor = ResiliaColors.DarkBackground,
             disabledColor = Color(0xFF2B464B),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp),
             onClick = {
                 state.selectedStatus?.let { onSubmit(CheckInRequest(it, state.building, state.location)) }
             })
@@ -169,7 +170,7 @@ private fun CheckInLandscape(modifier: Modifier) {
             lineTo(0f, size.height)
             close()
         }
-        drawPath(ridge, Brush.linearGradient(listOf(Color(0xFF0D636C), ResiliaColors.AppBackground)))
+        drawPath(ridge, Brush.linearGradient(listOf(Color(0xFF0D636C), ResiliaColors.DarkBackground)))
         val shadow = Path().apply {
             moveTo(0f, size.height * 0.82f)
             lineTo(size.width * 0.66f, size.height * 0.49f)
@@ -178,6 +179,6 @@ private fun CheckInLandscape(modifier: Modifier) {
             lineTo(0f, size.height)
             close()
         }
-        drawPath(shadow, Brush.verticalGradient(listOf(Color(0xFF062A34), ResiliaColors.AppBackground)))
+        drawPath(shadow, Brush.verticalGradient(listOf(Color(0xFF062A34), ResiliaColors.DarkBackground)))
     }
 }

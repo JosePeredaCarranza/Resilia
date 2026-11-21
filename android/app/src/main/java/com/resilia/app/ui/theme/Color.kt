@@ -22,21 +22,45 @@ internal object ResiliaColors {
     val OnAccent = Color.Black
     val TextPrimary = Color.White
     val TextSecondary = Color(0xFFD0D0D0)
-    val BrandText = Color(0xFFF4F4F4)
+    val BrandText: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFFF4F4F4) else Color(0xFF132632)
     val OnSurface = Color(0xFFEAEAEA)
 
-    val AppBackground = Color(0xFF061520)
-    val Card = Color(0xFF1F2730)
-    val CardOutline = Color(0xFF33404A)
-    val HeroOutline = Color(0xFF2C3A44)
-    val Divider = Color(0xFF1B2A35)
-    val Muted = Color(0xFF83879A)
-    val Secondary = Color(0xFFA3ADB6)
-    val Icon = Color(0xFFD3DBE4)
+    val DarkBackground = Color(0xFF061520)
+    val AppBackground: Color
+        @Composable get() = if (LocalResiliaDark.current) DarkBackground else Color(0xFFF1F6F8)
+    val Card: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF1F2730) else Color.White
+    val CardOutline: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF33404A) else Color(0xFFBACAD2)
+    val HeroOutline: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF2C3A44) else CardOutline
+    val Divider: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF1B2A35) else CardOutline
+    val Muted: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF83879A) else Color(0xFF4C6370)
+    val Secondary: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFFA3ADB6) else Muted
+    val Icon: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFFD3DBE4) else BrandText
     val Danger = Color(0xFFFC4E4E)
     val Warning = Color(0xFFFFD900)
     val Success = Color(0xFF8AEA94)
     val SuccessSurface = Color(0xFF223828)
+    val Support = Color(0xFF409DCA)
+    val IncidentBackground: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF0E1A23) else AppBackground
+    val IncidentHeader: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF19222B) else Card
+    val IncidentCard: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF0C1F27) else Card
+    val IncidentOutline: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF17313C) else CardOutline
+    val IncidentSelected = Color(0xFF15333F)
+    val IncidentMuted: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF83A4AF) else Muted
+    val IncidentGoldStart = Color(0xFFDBAE00)
+    val IncidentGoldEnd = Color(0xFF8C7009)
     val Sos = Color(0xFFFF302F)
     val NavStart = Color(0xFF1B2A36)
     val NavMiddle = Color(0xFF172633)

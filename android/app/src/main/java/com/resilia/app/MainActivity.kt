@@ -12,10 +12,12 @@ import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
@@ -29,6 +31,8 @@ import com.resilia.app.ui.sos.SosViewModel
 import com.resilia.app.ui.theme.RESILIATheme
 import com.resilia.app.ui.checkin.CheckInViewModel
 import com.resilia.app.ui.checkin.CheckInBinding
+import com.resilia.app.ui.incident.IncidentScreen
+import com.resilia.app.ui.incident.IncidentViewModel
 import com.resilia.app.ui.offline.OfflineDataViewModel
 import com.resilia.app.ui.offline.OfflineDataBinding
 import com.resilia.app.p2p.MeshService
@@ -54,6 +58,7 @@ class MainActivity : ComponentActivity() {
         SosViewModel.Factory(app.creation, app.messages)
     }
     private val checkInViewModel: CheckInViewModel by viewModels { CheckInViewModel.Factory(app.creation) }
+    private val incidentViewModel: IncidentViewModel by viewModels { IncidentViewModel.Factory(app.creation, app.reportPhotos) }
     @OptIn(ExperimentalCoroutinesApi::class)
     private val offlineViewModel: OfflineDataViewModel by viewModels {
         val lastSync = app.sessions.current.flatMapLatest { session ->
@@ -74,9 +79,15 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = false
         }
         setContent {
-            RESILIATheme {
+            val settings by app.mobileSettings.state.collectAsState()
+            RESILIATheme(darkTheme = settings.darkMode, dynamicColor = false) {
                 val state by loginViewModel.state.collectAsState()
                 var showSosFlow by rememberSaveable { mutableStateOf(false) }
+                val navigation = rememberSaveableStateHolder()
+                SideEffect {
+                    WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars =
+                        !settings.darkMode && state.session != null && !showSosFlow
+                }
 
                 LaunchedEffect(loginViewModel) {
                     loginViewModel.messages.collect { message ->
@@ -99,13 +110,14 @@ class MainActivity : ComponentActivity() {
                 } else if (showSosFlow) {
                     SosFlowScreen(
                         viewModel = sosViewModel,
-                        onSalirAlInicio = { showSosFlow = false }
+                        onSalirAlInicio = { showSosFlow = false },
+                        reportPhoto = app.reportPhotos::find,
                     )
                 } else {
                     val homeState by homeViewModel.state.collectAsState()
                     val checkInState by checkInViewModel.state.collectAsState()
                     val offlineState by offlineViewModel.state.collectAsState()
-                    MainScreens(
+                    navigation.SaveableStateProvider(session.user.id) { MainScreens(
                         user = session.user,
                         state = homeState,
                         onRetry = homeViewModel::retry,
@@ -127,7 +139,10 @@ class MainActivity : ComponentActivity() {
                         checkIn = CheckInBinding(checkInState, checkInViewModel::onStatusSelected, checkInViewModel::submit),
                         offlineData = OfflineDataBinding(offlineState, offlineViewModel::onResourceEnabledChange,
                             offlineViewModel::synchronizeNow, {}),
-                    )
+                        mobileSettings = app.mobileSettings,
+                        incident = { back -> IncidentScreen(incidentViewModel, back) },
+                        onOpenIncident = incidentViewModel::reset,
+                    ) }
                 }
             }
         }

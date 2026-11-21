@@ -62,11 +62,24 @@ class MobileNodeFlowTest {
             runBlocking { app.database.integrationDao().allMessages().any { it.type == "CHECK_IN" } }
         }
         compose.onNodeWithContentDescription("Volver").performClick()
+        compose.onNodeWithText("REPORTAR PELIGRO").performClick()
+        compose.onNodeWithText("Reporte de peligro").assertIsDisplayed()
+        compose.onNodeWithText("PUBLICAR REPORTE").assertIsNotEnabled()
+        compose.onNodeWithText("Ruta bloqueada").performClick()
+        compose.onNodeWithText("DETALLES Y FOTO").performScrollTo()
+        compose.onNodeWithText("Reporte de peligro").assertIsDisplayed()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("Referencia ficticia de QA")
+        compose.onNodeWithText("PUBLICAR REPORTE").performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText("Reporte guardado en este dispositivo.").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Volver").performClick()
         compose.waitUntil(40_000) {
             runBlocking {
                 val rows = app.database.integrationDao().allMessages()
                 rows.any { it.type == ResiliaMessageType.SOS.name && it.ackNode } &&
-                    rows.any { it.type == ResiliaMessageType.CHECK_IN.name && it.ackNode }
+                    rows.any { it.type == ResiliaMessageType.CHECK_IN.name && it.ackNode } &&
+                    rows.any { it.type == ResiliaMessageType.INCIDENT.name && it.ackNode }
             }
         }
         compose.activityRule.scenario.recreate()

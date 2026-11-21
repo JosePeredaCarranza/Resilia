@@ -12,7 +12,8 @@ import kotlinx.coroutines.CancellationException
 class CreateLocalMessageUseCase(
     private val messageRepository: MessageRepository,
     private val originIdProvider: suspend () -> String,
-    private val factory: LocalMessageFactory = LocalMessageFactory()
+    private val factory: LocalMessageFactory = LocalMessageFactory(),
+    private val locationProvider: () -> GeoCoordinates? = { null },
 ) {
 
     suspend fun execute(
@@ -31,7 +32,16 @@ class CreateLocalMessageUseCase(
             return LocalCreationResult.ValidationError("Identificador de emisor inválido")
         }
 
-        val packet = factory.createPacket(request, originId, now)
+        val location = if (request.location == null) locationProvider() else null
+        val located = if (location == null) request else when (request) {
+            is LocalCreationRequest.Sos -> request.copy(location = location)
+            is LocalCreationRequest.Incident -> request.copy(location = location)
+            is LocalCreationRequest.CheckIn -> request.copy(location = location)
+        }
+        if (location != null) {
+            validate(located)?.let { return LocalCreationResult.ValidationError(it) }
+        }
+        val packet = factory.createPacket(located, originId, now)
         val serializedBytes = Json.encodeToString(packet.message).toByteArray(Charsets.UTF_8)
         if (serializedBytes.size > MAX_MESSAGE_BYTES) {
             return LocalCreationResult.ValidationError("El mensaje supera el límite de 4096 bytes")
