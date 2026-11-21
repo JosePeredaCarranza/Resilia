@@ -87,6 +87,19 @@ class P2pEngine(
         }
     }
 
+    /** Incluye mensajes creados después del primer intercambio sin recrear conexiones. */
+    suspend fun refreshPeer(peerId: String) {
+        events.withLock {
+            val session = sessions[peerId] ?: return
+            session.localHelloSent = sendHello(session)
+            if (!session.helloCompleted) {
+                return
+            }
+            delivery.retryPending(session)
+            inventory.sendInventory(session)
+        }
+    }
+
     private suspend fun handleFrame(peerId: String, envelope: P2pEnvelope) {
         if (envelope.protocolVersion != SUPPORTED_PROTOCOL_VERSION) return
 

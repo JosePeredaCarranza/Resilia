@@ -18,6 +18,7 @@ data class HomeMessage(
     val delivery: List<String>,
     val time: String,
     val origin: String,
+    val isVerified: Boolean = false,
 )
 
 data class HomeMessages(

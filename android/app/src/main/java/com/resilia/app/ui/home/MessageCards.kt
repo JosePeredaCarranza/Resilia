@@ -53,7 +53,7 @@ internal fun MessageUrgency.color(): Color = when (this) {
 }
 
 @Composable
-internal fun SavedNoticesBanner(isOnline: Boolean) {
+internal fun SavedNoticesBanner(isOnline: Boolean, verified: Boolean = false) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
         .background(ResiliaColors.Card, RoundedCornerShape(12.dp)).padding(10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -61,7 +61,7 @@ internal fun SavedNoticesBanner(isOnline: Boolean) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             AppText(if (isOnline) "Avisos guardados" else "Avisos guardados · Sin conexión", 12f,
                 weight = FontWeight.Bold)
-            AppText("No verificado", 9.2f, color = ResiliaColors.Muted)
+            AppText(if (verified) "Verificado" else "No verificado", 9.2f, color = ResiliaColors.Muted)
         }
     }
 }
@@ -78,7 +78,7 @@ internal fun NoticeCard(message: HomeMessage, onClick: (() -> Unit)?) {
             AppText(message.origin, 10f, color = ResiliaColors.Accent, weight = FontWeight.Bold, maxLines = 1)
             AppText(message.title, 13f, weight = FontWeight.Bold)
             AppText(message.description, 10.5f, color = ResiliaColors.Icon)
-            AppText("${message.time} · No verificado", 9.2f, color = ResiliaColors.Muted)
+            AppText("${message.time} · ${if (message.isVerified) "Verificado" else "No verificado"}", 9.2f, color = ResiliaColors.Muted)
         }
         SvgImage(R.raw.home_notice_chevron, Modifier.align(Alignment.CenterEnd).padding(end = 59.dp).size(17.dp))
     }

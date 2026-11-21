@@ -9,10 +9,26 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import com.resilia.app.data.local.ResiliaDatabase
 import com.resilia.app.data.network.NetworkMonitor
 import com.resilia.app.data.repository.MessageRepository
 import com.resilia.app.p2p.transport.GoogleNearbyTransportManager
+import com.resilia.app.core.p2p.domain.*
+import com.resilia.app.data.p2p.RoomMessageStore
+import com.resilia.app.data.p2p.ResourcePolicy
+import com.resilia.app.data.p2p.StoredTrustUpdater
+import com.resilia.app.data.preferences.OfflinePreferencesRepository
+import com.resilia.app.data.sync.*
+import com.resilia.app.domain.creation.CreateLocalMessageUseCase
+import com.resilia.app.domain.trust.*
+import com.resilia.app.p2p.*
+import java.io.File
+import java.time.Clock
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class ResiliaApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -20,15 +36,64 @@ class ResiliaApplication : Application() {
         val client = AuthClient(BuildConfig.AUTH_BASE_URL)
         SessionRepository(AndroidSessionStore(this), client::login, client::logout)
     }
-    val messages by lazy { MessageRepository(ResiliaDatabase.getInstance(this).messageDao()) }
+    val database by lazy { ResiliaDatabase.getInstance(this) }
+    val messages by lazy { MessageRepository(database.messageDao()) }
     val transport by lazy { GoogleNearbyTransportManager(this) }
     val network by lazy { NetworkMonitor(this) }
+    val preferences by lazy { OfflinePreferencesRepository(this) }
+    val senderId by lazy { InstallationIdentity.read(this) }
+    val trust by lazy { MobileTrustVerifier(FileTrustedKeyStore(File(noBackupFilesDir, "trusted-keys.json"))) }
+    private val _trustReady = MutableStateFlow(false)
+    val trustReady = _trustReady.asStateFlow()
+    val trustRefresh by lazy { applicationScope.async {
+        StoredTrustUpdater(database, messages, trust).refresh()
+        _trustReady.value = true
+    } }
+    val creation by lazy { CreateLocalMessageUseCase(messages, { sessions.current.value?.user?.id.orEmpty() }) }
+    val synchronizer by lazy {
+        HttpSynchronizer(database, messages, sessions, NodeSyncApi(BuildConfig.AUTH_BASE_URL), trust,
+            preferences, senderId, BuildConfig.AUTH_BASE_URL.trimEnd('/'))
+    }
+    val scheduler by lazy { SyncScheduler(this) }
+    val mesh by lazy {
+        val store = RoomMessageStore(database, messages, mayRelay = ResourcePolicy(preferences)::mayRelay)
+        val clock = Clock.systemUTC()
+        MeshCoordinator(transport, { id ->
+            P2pEngine(id, store, NearbyEngineTransport(transport), InventoryPlanner(), MessagePrioritizer(),
+                PropagationPolicy(clock), ReceiveMessageUseCase(store, ContentHasher(), PacketValidator(clock)) {
+                    trust.verificationFor(it)
+                })
+        }, applicationScope)
+    }
 
     override fun onCreate() {
         super.onCreate()
+        applicationScope.launch { runCatching { trustRefresh.await() } }
         applicationScope.launch {
             retryRevocations()
             network.isOnline.collect { online -> if (online) retryRevocations() }
+        }
+        applicationScope.launch {
+            try { sessions.restore() } catch (_: IOException) { return@launch }
+            sessions.current.map { it?.user?.id }.distinctUntilChanged().collect { owner ->
+                if (owner == null) {
+                    scheduler.stop()
+                    MeshService.stop(this@ResiliaApplication)
+                } else scheduler.start()
+            }
+        }
+        applicationScope.launch {
+            database.integrationDao().observeIds().distinctUntilChanged().collect {
+                if (sessions.current.value != null) scheduler.request()
+            }
+        }
+        applicationScope.launch {
+            network.changes.collect {
+                if (sessions.current.value != null) {
+                    scheduler.request(force = true)
+                    retryRevocations()
+                }
+            }
         }
     }
 

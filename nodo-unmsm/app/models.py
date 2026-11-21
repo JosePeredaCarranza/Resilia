@@ -72,3 +72,15 @@ class CentralOutbox(Base):
     central_receiver_id: Mapped[str | None] = mapped_column(String(128))
     central_receipt_id: Mapped[str | None] = mapped_column(String(36))
     central_accepted_at: Mapped[str | None] = mapped_column(String(20))
+
+
+class MobileSyncCounter(Base):
+    __tablename__ = "mobile_sync_counter"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    value: Mapped[int] = mapped_column(BigInteger)
+
+
+class MobileSyncUpdate(Base):
+    __tablename__ = "mobile_sync_updates"
+    sequence: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    message_id: Mapped[str] = mapped_column(ForeignKey("received_messages.id"), unique=True)

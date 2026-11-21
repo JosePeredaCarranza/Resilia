@@ -71,7 +71,9 @@ Las cuentas `OPERATOR` y `ADMIN` pueden consultar los mensajes persistidos con s
 - `GET /v1/reports/{id}`: mensaje original y metadatos de recepción.
 - `GET /v1/reports/{id}/receptions`: comprobantes de recepción registrados por este nodo, paginados.
 
-El [contrato de consultas](../docs/backend/consultas-reportes.md) documenta parámetros, permisos, respuestas, errores y límites de los cursores para el cliente web. No se requieren migraciones nuevas. Los mensajes vencidos siguen disponibles para consulta histórica; un acuse no implica atención de la emergencia. La descarga móvil `/v1/sync/updates`, las operaciones de atención y la conexión de las interfaces siguen siendo entregas separadas.
+El [contrato de consultas](../docs/backend/consultas-reportes.md) documenta parámetros, permisos, respuestas, errores y límites de los cursores para el cliente web. Los mensajes vencidos siguen disponibles para consulta histórica; un acuse no implica atención de la emergencia. Las operaciones de atención y la conexión de las interfaces web siguen pendientes.
+
+La [sincronización móvil](../docs/backend/sincronizacion-movil.md) implementa `GET /v1/sync/updates` para avisos persistidos y `POST /v1/mobile/message-status` para acuses de la propia cuenta. El arranque añade el índice de publicaciones sin borrar mensajes y recupera los avisos anteriores. Los comprobantes firmados y la central real conservan la dependencia R1/R2.
 
 ## Sesiones y revocación manual
 

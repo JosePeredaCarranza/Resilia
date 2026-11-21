@@ -71,5 +71,8 @@ data class MessageEntity(
     val ackNode: Boolean = false,
 
     @ColumnInfo(name = "ack_central")
-    val ackCentral: Boolean = false
+    val ackCentral: Boolean = false,
+
+    @ColumnInfo(name = "verification_status", defaultValue = "'UNVERIFIED'")
+    val verificationStatus: String = "UNVERIFIED",
 )

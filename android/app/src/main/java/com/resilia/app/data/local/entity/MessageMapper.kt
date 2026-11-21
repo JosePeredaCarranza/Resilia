@@ -20,10 +20,11 @@ object MessageMapper {
         localStatus: LocalMessageStatus,
         receivedAtIso: String,
         receivedFromPeerId: String?,
-        isLocalOrigin: Boolean
+        isLocalOrigin: Boolean,
+        incrementHop: Boolean = true,
     ): MessageEntity {
         val msg = packet.message
-        val effectiveHopCount = if (isLocalOrigin) 0 else packet.transit.hopCount + 1
+        val effectiveHopCount = if (isLocalOrigin) 0 else packet.transit.hopCount + if (incrementHop) 1 else 0
         val payloadString = ResiliaJson.codec.encodeToString(JsonObject.serializer(), msg.payload)
         val signatureString = msg.signature?.let {
             ResiliaJson.codec.encodeToString(MessageSignature.serializer(), it)

@@ -13,6 +13,7 @@
 ## Android y P2P
 
 - [Transporte Nearby](android/transporte-nearby.md).
+- [Integración móvil, servicio P2P y validación](android/integracion-movil.md).
 - [Motor P2P](p2p/motor-p2p.md).
 - [Inicio y Perfil](android/inicio-perfil.md).
 - [Autenticación móvil y manejo de respuestas](android/autenticacion.md).
@@ -22,6 +23,7 @@
 
 - [Nodo UNMSM: configuración y ejecución](../nodo-unmsm/README.md).
 - [Consultas administrativas de reportes del nodo](backend/consultas-reportes.md).
+- [Sincronización móvil: avisos y acuses propios](backend/sincronizacion-movil.md).
 - [Centro de comando web](../centro-comando-web/README.md).
 - [Servicios de sesión y cliente autenticado web](web/sesion-servicios.md).
 - El servidor externo y su documentación están pendientes; su alcance y responsable constan en el plan.

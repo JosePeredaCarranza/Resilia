@@ -68,7 +68,7 @@ fun ConfirmacionSosScreen(
         }
 
         Text(
-            text = "Alerta SOS Enviada",
+            text = "Alerta SOS guardada",
             color = SosTextWhite,
             fontSize = 22.sp,
             fontWeight = FontWeight.ExtraBold
@@ -110,9 +110,9 @@ fun ConfirmacionSosScreen(
             }
         }
 
-        TarjetaTransitoMesh()
+        TarjetaTransitoMesh(state.selectedMessage)
 
-        TarjetaLineaTiempoTrazabilidad(hora = state.horaEnvio)
+        TarjetaLineaTiempoTrazabilidad(hora = state.horaEnvio, message = state.selectedMessage)
 
         Button(
             onClick = onCerrarClick,

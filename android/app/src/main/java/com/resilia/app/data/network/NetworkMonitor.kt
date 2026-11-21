@@ -4,12 +4,21 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 class NetworkMonitor(context: Context) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+
+    val changes = callbackFlow {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { trySend(Unit) }
+        }
+        connectivity.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
+        awaitClose { connectivity.unregisterNetworkCallback(callback) }
+    }
 
     val isOnline = callbackFlow {
         fun update() {

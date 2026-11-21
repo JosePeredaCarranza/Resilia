@@ -11,4 +11,5 @@ data class StoredMessage(
     val peerAcknowledgements: Int,
     val acknowledgedByNode: Boolean,
     val acknowledgedByCentral: Boolean,
+    val verificationStatus: String = "UNVERIFIED",
 )

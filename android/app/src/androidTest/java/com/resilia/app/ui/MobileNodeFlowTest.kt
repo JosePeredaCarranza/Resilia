@@ -1,0 +1,93 @@
+package com.resilia.app.ui
+
+import android.app.ActivityManager
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
+import androidx.test.platform.app.InstrumentationRegistry
+import com.resilia.app.MainActivity
+import com.resilia.app.ResiliaApplication
+import com.resilia.app.core.protocol.model.ResiliaMessageType
+import com.resilia.app.p2p.MeshService
+import com.resilia.app.p2p.transport.NearbyPermissionsHelper
+import com.resilia.app.ui.checkin.PersonalStatus
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** Prueba opcional con nodo real y cuenta exclusiva: ver docs/android/integracion-movil.md. */
+class MobileNodeFlowTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val app get() = compose.activity.application as ResiliaApplication
+
+    @Test
+    fun realNodeAndOfflineRestartKeepSavedMessagesAndBackgroundMesh() {
+        val arguments = InstrumentationRegistry.getArguments()
+        assumeTrue(arguments.getString("nodeIntegration") == "true")
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        (NearbyPermissionsHelper.getRequiredPermissions().toList() +
+            if (android.os.Build.VERSION.SDK_INT >= 33) listOf(android.Manifest.permission.POST_NOTIFICATIONS) else emptyList())
+            .forEach { automation.grantRuntimePermission("com.resilia.app", it) }
+        if (arguments.getString("phase") == "resume") {
+            waitHome()
+            compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+            val saved = runBlocking { app.database.integrationDao().allMessages() }
+            assertTrue(saved.any { it.type == "SOS" && it.ackNode })
+            assertTrue(saved.any { it.type == "CHECK_IN" && it.ackNode })
+            assertNotNull(runBlocking { app.sessions.restore() })
+            verifyBackgroundService()
+            compose.onNodeWithText("Perfil").performClick()
+            compose.onNodeWithText("Cerrar sesión").performScrollTo().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 2 }
+            assertNull(runBlocking { app.sessions.restore() })
+            assertEquals(saved.size, runBlocking { app.database.integrationDao().allMessages().size })
+            return
+        }
+        val username = requireNotNull(arguments.getString("nodeTestUsername"))
+        val password = requireNotNull(arguments.getString("nodeTestPassword"))
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(username)
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput(password)
+        compose.onAllNodes(hasSetTextAction())[1].performImeAction()
+        waitHome()
+        compose.onNodeWithText("SOS").performClick()
+        compose.onNodeWithText("ENVIAR SOS AHORA", substring = true).performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Alerta SOS guardada").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Cerrar y volver al inicio").performScrollTo().performClick()
+        compose.onNodeWithText("REPORTAR MI ESTADO").performClick()
+        compose.onNodeWithContentDescription(PersonalStatus.SAFE.condition).performClick()
+        compose.onNodeWithText("REGISTRAR MI ESTADO").performClick()
+        compose.waitUntil(10_000) {
+            runBlocking { app.database.integrationDao().allMessages().any { it.type == "CHECK_IN" } }
+        }
+        compose.onNodeWithContentDescription("Volver").performClick()
+        compose.waitUntil(40_000) {
+            runBlocking {
+                val rows = app.database.integrationDao().allMessages()
+                rows.any { it.type == ResiliaMessageType.SOS.name && it.ackNode } &&
+                    rows.any { it.type == ResiliaMessageType.CHECK_IN.name && it.ackNode }
+            }
+        }
+        compose.activityRule.scenario.recreate()
+        waitHome()
+        assertNotNull(runBlocking { app.sessions.restore() })
+        verifyBackgroundService()
+    }
+
+    private fun waitHome() {
+        compose.waitUntil(15_000) {
+            runCatching { compose.onAllNodesWithText("Avisos oficiales").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifyBackgroundService() {
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        val manager = app.getSystemService(ActivityManager::class.java)
+        compose.waitUntil(10_000) {
+            manager.getRunningServices(50).any { it.service.className == MeshService::class.java.name && it.foreground }
+        }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+    }
+}

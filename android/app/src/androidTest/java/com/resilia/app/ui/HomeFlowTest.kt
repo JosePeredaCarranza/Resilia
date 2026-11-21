@@ -50,6 +50,10 @@ class HomeFlowTest {
 
     @Test
     fun loginOpensRealRoomMessagesAndHomeProfileNavigationSurvivesRecreation() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        (com.resilia.app.p2p.transport.NearbyPermissionsHelper.getRequiredPermissions().toList() +
+            if (android.os.Build.VERSION.SDK_INT >= 33) listOf(android.Manifest.permission.POST_NOTIFICATIONS) else emptyList())
+            .forEach { automation.grantRuntimePermission("com.resilia.app", it) }
         server.start(8000)
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""
             {"access_token":"test-session","token_type":"bearer","expires_in":null,
@@ -103,7 +107,7 @@ class HomeFlowTest {
     private fun addLiveMessage() = runBlocking {
         val now = Instant.now()
         val id = UUID.randomUUID().toString().also { fixtureIds.add(it) }
-        val packet = ResiliaPacket(ResiliaMessage(1, id, "android-prueba", ResiliaMessageType.SOS,
+        val packet = ResiliaPacket(ResiliaMessage(1, id, "cuenta-prueba-22", ResiliaMessageType.SOS,
             MessagePriority.P1, now.toString(), now.plusSeconds(3600).toString(), 8,
             buildJsonObject { put("description", "Actualización recibida en vivo") }, null), TransitMetadata(0))
         (compose.activity.application as ResiliaApplication).messages.storeLocalMessage(packet, now.toString())
@@ -114,7 +118,7 @@ class HomeFlowTest {
         val now = Instant.now()
         suspend fun add(type: ResiliaMessageType, description: String, minutes: Long, local: Boolean) {
             val id = UUID.randomUUID().toString().also { fixtureIds.add(it) }
-            val packet = ResiliaPacket(ResiliaMessage(1, id, if (local) "android-prueba" else "android-vecino",
+            val packet = ResiliaPacket(ResiliaMessage(1, id, if (local) "cuenta-prueba-22" else "android-vecino",
                 type, when (type) {
                     ResiliaMessageType.SOS -> MessagePriority.P1
                     ResiliaMessageType.INCIDENT -> MessagePriority.P2

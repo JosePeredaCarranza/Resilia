@@ -98,7 +98,7 @@ fun BotonOpcionRapida(
 }
 
 @Composable
-fun TarjetaTransitoMesh() {
+fun TarjetaTransitoMesh(message: com.resilia.app.data.repository.StoredMessage? = null) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -108,10 +108,11 @@ fun TarjetaTransitoMesh() {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(text = "TRÁNSITO DE RED MESH P2P", color = SosTextGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                NodoRedItem(nombre = "Tú", detalle = "Origen", activo = true)
-                NodoRedItem(nombre = "Mesh P2P", detalle = "(Propagando)", activo = true)
-                NodoRedItem(nombre = "Nodo", detalle = "RESILIA", activo = false)
-                NodoRedItem(nombre = "Centro de", detalle = "Comando", activo = false)
+                NodoRedItem(nombre = "Tú", detalle = "Guardado", activo = message != null)
+                NodoRedItem(nombre = "Mesh P2P", detalle = if ((message?.peerAcknowledgements ?: 0) > 0) "Recibido" else "Pendiente",
+                    activo = (message?.peerAcknowledgements ?: 0) > 0)
+                NodoRedItem(nombre = "Nodo", detalle = "RESILIA", activo = message?.acknowledgedByNode == true)
+                NodoRedItem(nombre = "Centro de", detalle = "Comando", activo = message?.acknowledgedByCentral == true)
             }
         }
     }
@@ -134,7 +135,7 @@ fun NodoRedItem(nombre: String, detalle: String, activo: Boolean) {
 }
 
 @Composable
-fun TarjetaLineaTiempoTrazabilidad(hora: String) {
+fun TarjetaLineaTiempoTrazabilidad(hora: String, message: com.resilia.app.data.repository.StoredMessage? = null) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -143,10 +144,16 @@ fun TarjetaLineaTiempoTrazabilidad(hora: String) {
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(text = "TRAZABILIDAD DE ENVÍO", color = SosTextGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            PasoTrazabilidadFila("1. Guardado en tu dispositivo", hora, activo = true, textoVerde = false)
-            PasoTrazabilidadFila("2. Propagándose en red P2P", "En curso desde $hora...", activo = true, textoVerde = true)
-            PasoTrazabilidadFila("3. Recibido en Nodo RESILIA", "Pendiente de conexión", activo = false, textoVerde = false)
-            PasoTrazabilidadFila("4. Sincronizado en Comando", "Pendiente de internet", activo = false, textoVerde = false)
+            val peer = (message?.peerAcknowledgements ?: 0) > 0
+            val node = message?.acknowledgedByNode == true
+            val central = message?.acknowledgedByCentral == true
+            PasoTrazabilidadFila("1. Guardado en tu dispositivo", hora, activo = message != null, textoVerde = false)
+            PasoTrazabilidadFila("2. Recibido por otro móvil", if (peer) "Acuse P2P confirmado" else "Pendiente de acuse",
+                activo = peer, textoVerde = peer)
+            PasoTrazabilidadFila("3. Recibido en Nodo RESILIA", if (node) "Acuse del nodo confirmado" else "Pendiente de conexión",
+                activo = node, textoVerde = false)
+            PasoTrazabilidadFila("4. Sincronizado en Comando", if (central) "Acuse central confirmado" else "Pendiente de acuse central",
+                activo = central, textoVerde = false)
         }
     }
 }

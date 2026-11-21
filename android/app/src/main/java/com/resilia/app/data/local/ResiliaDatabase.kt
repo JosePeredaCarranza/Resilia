@@ -5,20 +5,26 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.resilia.app.data.local.dao.MessageDao
+import com.resilia.app.data.local.dao.IntegrationDao
+import com.resilia.app.data.local.entity.PendingPeerDelivery
+import com.resilia.app.data.local.entity.SyncAttempt
+import com.resilia.app.data.local.entity.SyncState
 import com.resilia.app.data.local.entity.MessageEntity
 import com.resilia.app.data.local.entity.ReceiptEventEntity
 
 @Database(
     entities = [
         MessageEntity::class,
-        ReceiptEventEntity::class
+        ReceiptEventEntity::class,
+        PendingPeerDelivery::class, SyncAttempt::class, SyncState::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class ResiliaDatabase : RoomDatabase() {
 
     abstract fun messageDao(): MessageDao
+    abstract fun integrationDao(): IntegrationDao
 
     companion object {
         private const val DATABASE_NAME = "resilia_messages.db"
@@ -32,7 +38,7 @@ abstract class ResiliaDatabase : RoomDatabase() {
                     context.applicationContext,
                     ResiliaDatabase::class.java,
                     DATABASE_NAME
-                ).build().also { instance = it }
+                ).addMigrations(DatabaseMigrations.FROM_1_TO_2).build().also { instance = it }
             }
         }
     }

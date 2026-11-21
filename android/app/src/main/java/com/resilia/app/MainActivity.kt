@@ -1,11 +1,16 @@
 package com.resilia.app
 
 import android.os.Bundle
+import android.Manifest
+import android.os.Build
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,8 +27,23 @@ import com.resilia.app.ui.navigation.MainScreens
 import com.resilia.app.ui.sos.SosFlowScreen
 import com.resilia.app.ui.sos.SosViewModel
 import com.resilia.app.ui.theme.RESILIATheme
+import com.resilia.app.ui.checkin.CheckInViewModel
+import com.resilia.app.ui.checkin.CheckInBinding
+import com.resilia.app.ui.offline.OfflineDataViewModel
+import com.resilia.app.ui.offline.OfflineDataBinding
+import com.resilia.app.p2p.MeshService
+import com.resilia.app.p2p.transport.NearbyPermissionsHelper
+import java.time.Instant
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOf
 
 class MainActivity : ComponentActivity() {
+    private val app get() = application as ResiliaApplication
+    private val meshPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (app.sessions.current.value != null) MeshService.start(this)
+    }
     private val loginViewModel: LoginViewModel by viewModels {
         LoginViewModel.Factory((application as ResiliaApplication).sessions)
     }
@@ -31,7 +51,17 @@ class MainActivity : ComponentActivity() {
         HomeViewModel.Factory(application as ResiliaApplication)
     }
     private val sosViewModel: SosViewModel by viewModels {
-        SosViewModel.Factory()
+        SosViewModel.Factory(app.creation, app.messages)
+    }
+    private val checkInViewModel: CheckInViewModel by viewModels { CheckInViewModel.Factory(app.creation) }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val offlineViewModel: OfflineDataViewModel by viewModels {
+        val lastSync = app.sessions.current.flatMapLatest { session ->
+            if (session == null) flowOf(null)
+            else app.database.integrationDao().observeSyncState(app.synchronizer.stream(session.user.id))
+                .map { it?.lastSuccess?.let(Instant::parse) }
+        }
+        OfflineDataViewModel.Factory(app.messages, app.preferences, { app.synchronizer.synchronize(force = true) }, lastSync)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,6 +84,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val session = state.session
+                LaunchedEffect(session?.user?.id) {
+                    showSosFlow = false
+                    if (session != null) requestMeshPermissions()
+                }
                 if (session == null) {
                     LoginScreen(
                         state = state,
@@ -69,6 +103,8 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     val homeState by homeViewModel.state.collectAsState()
+                    val checkInState by checkInViewModel.state.collectAsState()
+                    val offlineState by offlineViewModel.state.collectAsState()
                     MainScreens(
                         user = session.user,
                         state = homeState,
@@ -82,15 +118,31 @@ class MainActivity : ComponentActivity() {
                                 sosViewModel.irAAcercaDe()
                                 showSosFlow = true
                             },
-                            onMessageDetail = {
-                                sosViewModel.irATrazabilidad()
+                            onMessageDetail = { id ->
+                                sosViewModel.openMessage(id)
                                 showSosFlow = true
                             },
                             onLogout = loginViewModel::logout
-                        )
+                        ),
+                        checkIn = CheckInBinding(checkInState, checkInViewModel::onStatusSelected, checkInViewModel::submit),
+                        offlineData = OfflineDataBinding(offlineState, offlineViewModel::onResourceEnabledChange,
+                            offlineViewModel::synchronizeNow, {}),
                     )
                 }
             }
         }
+    }
+
+    private fun requestMeshPermissions() {
+        val permissions = NearbyPermissionsHelper.getRequiredPermissions().toMutableList()
+        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        val missing = permissions.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) MeshService.start(this)
+        else meshPermissions.launch(missing.toTypedArray())
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (app.sessions.current.value != null) MeshService.start(this)
     }
 }

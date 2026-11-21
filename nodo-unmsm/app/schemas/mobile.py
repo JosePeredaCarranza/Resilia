@@ -1,0 +1,38 @@
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from .messages import UUID4_PATTERN
+
+
+class OwnMessageStatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    protocol_version: Annotated[int, Field(ge=1, le=1)]
+    message_ids: Annotated[list[Annotated[str, Field(pattern=UUID4_PATTERN)]], Field(max_length=50)]
+
+
+class MobileReceipt(BaseModel):
+    scope: Literal["ACK_NODE", "ACK_CENTRAL"]
+    receiver_id: str
+    receipt_id: str
+    accepted_at: str
+
+
+class OwnMessageStatus(BaseModel):
+    message_id: str
+    node: MobileReceipt | None
+    central: MobileReceipt | None
+    central_state: str | None
+    central_reason: str | None
+
+
+class OwnMessageStatusPage(BaseModel):
+    protocol_version: Literal[1] = 1
+    items: list[OwnMessageStatus]
+
+
+class MobileUpdatesPage(BaseModel):
+    protocol_version: Literal[1] = 1
+    items: list[dict]
+    next_cursor: str
+    has_more: bool
