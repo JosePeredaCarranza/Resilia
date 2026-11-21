@@ -1,7 +1,15 @@
 package com.resilia.app.ui.sos
 
+import com.resilia.app.data.local.dao.MessageDao
+import com.resilia.app.data.local.entity.MessageEntity
+import com.resilia.app.data.local.entity.ReceiptEventEntity
+import com.resilia.app.data.local.model.DeduplicationResult
+import com.resilia.app.data.repository.MessageRepository
+import com.resilia.app.domain.creation.CreateLocalMessageUseCase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -9,6 +17,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -50,8 +60,11 @@ class SosViewModelTest {
     }
 
     @Test
-    fun enviarSosConCamposVaciosAplicaValoresPorDefectoYPasaAConfirmacion() = runTest(dispatcher) {
-        val viewModel = SosViewModel()
+    fun enviarSosConCamposVaciosPersisteLocalmenteYPasaAConfirmacion() = runTest(dispatcher) {
+        val fakeDao = FakeMessageDao()
+        val repo = MessageRepository(fakeDao)
+        val useCase = CreateLocalMessageUseCase(repo, originIdProvider = { "android-test-01" })
+        val viewModel = SosViewModel(createLocalMessageUseCase = useCase, messageRepository = repo)
 
         viewModel.enviarSos()
         advanceUntilIdle()
@@ -59,9 +72,11 @@ class SosViewModelTest {
         val state = viewModel.state.value
         assertEquals("CONFIRMACION", state.pantallaActual)
         assertEquals("Sin referencia adicional", state.referencia)
-        assertEquals("Emergencia general (No especificado)", state.incidenteSeleccionado)
+        assertEquals("Emergencia general", state.incidenteSeleccionado)
         assertEquals("No especificado", state.hayHeridos)
         assertEquals("No especificado", state.cantidadPersonas)
+        assertTrue(state.codigoSeguimiento.isNotBlank())
+        assertNotNull(fakeDao.savedEntity)
     }
 
     @Test
@@ -76,5 +91,31 @@ class SosViewModelTest {
 
         viewModel.irAFormulario()
         assertEquals("FORMULARIO", viewModel.state.value.pantallaActual)
+    }
+
+    private class FakeMessageDao : MessageDao {
+        var savedEntity: MessageEntity? = null
+
+        override fun observeAllMessages(): Flow<List<MessageEntity>> = flowOf(listOfNotNull(savedEntity))
+        override suspend fun getById(id: String): MessageEntity? = savedEntity?.takeIf { it.id == id }
+        override suspend fun insertMessageIfAbsent(message: MessageEntity): Long {
+            savedEntity = message
+            return 1L
+        }
+        override suspend fun getRelayableInventoryPage(nowIso: String, limit: Int, offset: Int): List<MessageEntity> = emptyList()
+        override suspend fun getPendingForNodeBatch(nowIso: String, limit: Int): List<MessageEntity> = emptyList()
+        override suspend fun getPendingForCentralBatch(nowIso: String, limit: Int): List<MessageEntity> = emptyList()
+        override suspend fun getMessagesByIdsOrdered(requestedIds: List<String>): List<MessageEntity> = emptyList()
+        override suspend fun updateMinHopCountIfLower(id: String, newHopCount: Int): Int = 1
+        override suspend fun incrementPeerAck(id: String): Int = 1
+        override suspend fun markNodeAck(id: String): Int = 1
+        override suspend fun markCentralAck(id: String): Int = 1
+        override suspend fun markExpiredMessages(nowIso: String): Int = 0
+        override suspend fun insertReceiptEvent(receiptEvent: ReceiptEventEntity): Long = 1L
+        override suspend fun getReceiptEventsForMessage(messageId: String): List<ReceiptEventEntity> = emptyList()
+        override suspend fun persistIncomingMessage(entity: MessageEntity, receiptEvent: ReceiptEventEntity): DeduplicationResult {
+            savedEntity = entity
+            return DeduplicationResult.ACCEPTED
+        }
     }
 }
