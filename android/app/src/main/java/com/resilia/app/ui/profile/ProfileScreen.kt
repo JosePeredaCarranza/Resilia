@@ -1,18 +1,11 @@
 package com.resilia.app.ui.profile
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,14 +24,9 @@ import com.resilia.app.ui.navigation.MainActions
 import com.resilia.app.ui.theme.ResiliaColors
 
 @Composable
-fun ProfileScreen(user: AuthUser, condition: String?, actions: MainActions, displayName: String = user.username) {
+fun ProfileScreen(user: AuthUser, condition: String?, actions: MainActions, onOpenIdentifier: (() -> Unit)? = null) {
     val context = LocalContext.current
-    var showIdentifier by rememberSaveable(user.id) { mutableStateOf(false) }
-    val copyIdentifier = {
-        context.getSystemService(ClipboardManager::class.java)
-            .setPrimaryClip(ClipData.newPlainText("Mi identificador", user.id))
-    }
-    if (showIdentifier) IdentifierDialog(user.id, onClose = { showIdentifier = false }, onCopy = copyIdentifier)
+    val identifier = user.publicIdentifier
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 20.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -51,8 +39,10 @@ fun ProfileScreen(user: AuthUser, condition: String?, actions: MainActions, disp
         Box(Modifier.fillMaxWidth(360f / 412f).height(1.dp).background(ResiliaColors.Divider))
         Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 15.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            ProfileHero(displayName, condition)
-            IdentifierCard(user.id, onOpen = { showIdentifier = true }, onCopy = copyIdentifier)
+            ProfileHero(user.profileName, condition)
+            IdentifierCard(identifier, onOpen = onOpenIdentifier, onCopy = identifier?.let { code ->
+                { copyProfileIdentifier(context, code) }
+            })
             ProfileMenuRow(R.raw.profile_person, "Mis datos", "Nombre, teléfono (opcional)", actions.onPersonalData)
             ProfileMenuRow(R.raw.profile_reports, "Mis reportes", "SOS y actualizaciones enviadas", actions.onReports)
             ProfileMenuRow(R.raw.profile_offline, "Datos sin conexión", "recursos guardados", actions.onOfflineData)

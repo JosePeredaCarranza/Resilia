@@ -27,6 +27,8 @@ internal object ResiliaColors {
     val OnSurface = Color(0xFFEAEAEA)
 
     val DarkBackground = Color(0xFF061520)
+    val AccountBackground: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF041522) else AppBackground
     val AppBackground: Color
         @Composable get() = if (LocalResiliaDark.current) DarkBackground else Color(0xFFF1F6F8)
     val Card: Color

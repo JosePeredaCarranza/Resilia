@@ -20,6 +20,27 @@ class SessionRepositoryTest {
     }
 
     @Test
+    fun confirmedProfileIsRestoredOfflineAndFailedEditLeavesItIntact() = runBlocking {
+        val store = MemorySessionStore()
+        val updated = session.user.copy(publicIdentifier = "RSL-42HF9P", displayName = "Nombre confirmado", phone = null)
+        val repository = SessionRepository(store, { _, _ -> session }, {}, writeProfile = { token, changes ->
+            assertEquals(session.access_token, token)
+            if (changes.displayName != updated.displayName) throw IOException("Sin red")
+            updated
+        })
+        val active = repository.login("usuario", "clave")
+        val saved = repository.saveProfile(active, ProfileUpdate(updated.profileName, null))
+        try {
+            repository.saveProfile(saved, ProfileUpdate("Sin confirmar", null))
+            fail("Se esperaba un error de red")
+        } catch (_: IOException) {
+            assertEquals(saved, repository.current.value)
+        }
+        val reopened = SessionRepository(store, { _, _ -> error("La restauración no usa la red") }, {})
+        assertEquals(updated, reopened.restore()?.user)
+    }
+
+    @Test
     fun restoreDoesNotRequireNetworkOrApplyLegacyLifetime() = runBlocking {
         val legacy = session.copy(expires_in = 1)
         val store = MemorySessionStore(SessionState(legacy))

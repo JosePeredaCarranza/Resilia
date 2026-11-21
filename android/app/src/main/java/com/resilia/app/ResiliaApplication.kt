@@ -39,7 +39,8 @@ class ResiliaApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val sessions by lazy {
         val client = AuthClient(BuildConfig.AUTH_BASE_URL)
-        SessionRepository(AndroidSessionStore(this), client::login, client::logout)
+        SessionRepository(AndroidSessionStore(this), client::login, client::logout,
+            client::profile, client::saveProfile)
     }
     val database by lazy { ResiliaDatabase.getInstance(this) }
     val messages by lazy { MessageRepository(database.messageDao()) }

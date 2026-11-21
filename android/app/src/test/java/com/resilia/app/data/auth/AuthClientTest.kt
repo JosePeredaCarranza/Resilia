@@ -4,6 +4,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
@@ -23,7 +24,8 @@ class AuthClientTest {
     private lateinit var client: AuthClient
     private val validResponse = """
         {"access_token":"token-de-prueba","token_type":"bearer","expires_in":3600,
-        "user":{"id":"usuario-1","username":"usuario","role":"UNIVERSITY_USER"}}
+        "user":{"id":"usuario-1","username":"usuario","role":"UNIVERSITY_USER",
+                "public_identifier":"RSL-42HF9P","display_name":"Nombre autenticado","phone":"+51 987654321"}}
     """.trimIndent()
 
     @Before
@@ -48,6 +50,9 @@ class AuthClientTest {
 
         assertEquals("token-de-prueba", session.access_token)
         assertEquals("usuario", session.user.username)
+        assertEquals("RSL-42HF9P", session.user.publicIdentifier)
+        assertEquals("Nombre autenticado", session.user.profileName)
+        assertEquals("+51 987654321", session.user.phone)
         val request = server.takeRequest(1, TimeUnit.SECONDS)
         assertNotNull(request)
         assertEquals("POST", request!!.method)
@@ -55,6 +60,22 @@ class AuthClientTest {
         val payload = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
         assertEquals("usuario", payload["username"]?.jsonPrimitive?.content)
         assertEquals("clave-de-prueba", payload["password"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun profileUpdateUsesBearerAndCanClearTheOptionalPhone() = runBlocking {
+        server.enqueue(MockResponse().setBody("""
+            {"id":"usuario-1","username":"usuario","role":"UNIVERSITY_USER",
+             "public_identifier":"RSL-42HF9P","display_name":"Nombre actualizado","phone":null}
+        """.trimIndent()))
+        val user = client.saveProfile("token-de-prueba", ProfileUpdate("Nombre actualizado", null))
+        assertEquals("Nombre actualizado", user.profileName)
+        assertEquals(null, user.phone)
+        val request = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("PUT", request.method)
+        assertEquals("/v1/auth/me", request.path)
+        assertEquals("Bearer token-de-prueba", request.getHeader("Authorization"))
+        assertEquals(JsonNull, Json.parseToJsonElement(request.body.readUtf8()).jsonObject["phone"])
     }
 
     @Test

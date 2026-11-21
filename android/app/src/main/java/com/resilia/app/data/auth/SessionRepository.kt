@@ -10,9 +10,13 @@ class SessionRepository(
     private val store: SessionStore,
     private val authenticate: suspend (String, String) -> LoginResponse,
     private val revoke: suspend (String) -> Unit,
+    private val readProfile: suspend (String) -> AuthUser = { throw IOException("Perfil no disponible") },
+    private val writeProfile: suspend (String, ProfileUpdate) -> AuthUser =
+        { _, _ -> throw IOException("Perfil no disponible") },
 ) {
     private val mutation = Mutex()
     private val revocation = Mutex()
+    private val profileUpdates = Mutex()
     private val _current = MutableStateFlow<LoginResponse?>(null)
     val current = _current.asStateFlow()
 
@@ -33,6 +37,35 @@ class SessionRepository(
             _current.value = session
         }
         return session
+    }
+
+    suspend fun refreshProfile(session: LoginResponse): LoginResponse =
+        updateAccount(session, readProfile)
+
+    suspend fun saveProfile(session: LoginResponse, profile: ProfileUpdate): LoginResponse =
+        updateAccount(session) { token -> writeProfile(token, profile) }
+
+    private suspend fun updateAccount(
+        session: LoginResponse,
+        request: suspend (String) -> AuthUser,
+    ): LoginResponse = profileUpdates.withLock {
+        val token = session.access_token
+        if (_current.value?.access_token != token) throw IOException("La sesión cambió")
+        val user = request(token)
+        if (user.id != session.user.id || user.publicIdentifier.isNullOrBlank() ||
+            user.displayName.isNullOrBlank() || user.username.isBlank() || user.role.isBlank() ||
+            (session.user.publicIdentifier != null && user.publicIdentifier != session.user.publicIdentifier)) {
+            throw IOException("Datos de perfil inválidos")
+        }
+        mutation.withLock {
+            val state = store.read()
+            val active = state.session
+            if (active?.access_token != token) throw IOException("La sesión cambió")
+            val updated = active.copy(user = user)
+            store.write(state.copy(session = updated))
+            _current.value = updated
+            updated
+        }
     }
 
     suspend fun logout() {

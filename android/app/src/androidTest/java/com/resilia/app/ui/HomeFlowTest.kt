@@ -57,7 +57,8 @@ class HomeFlowTest {
         server.start(8000)
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""
             {"access_token":"test-session","token_type":"bearer","expires_in":null,
-             "user":{"id":"cuenta-prueba-22","username":"José Pereda","role":"UNIVERSITY_USER"}}
+             "user":{"id":"cuenta-prueba-22","username":"jose.prueba","role":"UNIVERSITY_USER",
+                     "public_identifier":"RSL-42HF9P","display_name":"José Pereda","phone":null}}
         """.trimIndent()))
         seedMessages()
 
@@ -84,7 +85,7 @@ class HomeFlowTest {
 
         compose.onNodeWithText("Perfil").performClick()
         compose.onNodeWithText("José Pereda").assertIsDisplayed()
-        compose.onNodeWithText("cuenta-prueba-22").assertIsDisplayed()
+        compose.onNodeWithText("RSL-42HF9P").assertIsDisplayed()
         compose.onNodeWithText("Estoy bien").assertIsDisplayed()
         screenshot("resilia-perfil")
         compose.activityRule.scenario.recreate()

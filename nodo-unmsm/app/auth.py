@@ -1,10 +1,13 @@
 import hashlib
+import re
+import secrets
 import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
-from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .database import get_db
@@ -16,6 +19,7 @@ router = APIRouter(prefix="/v1/auth", tags=["auth"])
 FAILURE_WINDOW_SECONDS = 15 * 60
 MAX_FAILURES = 5
 GENERIC_LOGIN_ERROR = "Usuario o contraseña incorrectos"
+IDENTIFIER_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
 
 class LoginRequest(BaseModel):
@@ -27,6 +31,25 @@ class UserResponse(BaseModel):
     id: str
     username: str
     role: str
+    public_identifier: str
+    display_name: str
+    phone: str | None
+
+
+class ProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    display_name: str = Field(min_length=1, max_length=150)
+    phone: str | None = Field(max_length=24)
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        if not re.fullmatch(r"\+?[0-9 ().-]+", value) or not 7 <= sum(c.isdigit() for c in value) <= 15:
+            raise ValueError("Número de teléfono inválido")
+        return value
 
 
 class LoginResponse(BaseModel):
@@ -37,7 +60,36 @@ class LoginResponse(BaseModel):
 
 
 def user_response(user: User) -> UserResponse:
-    return UserResponse(id=user.id, username=user.username, role=user.role)
+    return UserResponse(
+        id=user.id,
+        username=user.username,
+        role=user.role,
+        public_identifier=user.public_identifier,
+        display_name=user.display_name or user.username,
+        phone=user.phone,
+    )
+
+
+def ensure_public_identifier(db: Session, user: User) -> None:
+    if user.public_identifier is not None:
+        return
+    for _ in range(8):
+        code = "RSL-" + "".join(secrets.choice(IDENTIFIER_ALPHABET) for _ in range(6))
+        try:
+            with db.begin_nested():
+                # Si llegan dos logins para la misma cuenta, solo el primero asigna el código.
+                db.execute(
+                    update(User)
+                    .where(User.id == user.id, User.public_identifier.is_(None))
+                    .values(public_identifier=code),
+                    execution_options={"synchronize_session": False},
+                )
+        except IntegrityError:
+            # El índice único resuelve las colisiones entre cuentas.
+            continue
+        db.refresh(user)
+        return
+    raise HTTPException(status_code=503, detail="No se pudo asignar el identificador")
 
 
 def unauthorized() -> HTTPException:
@@ -79,6 +131,7 @@ def login(payload: LoginRequest, db: Annotated[Session, Depends(get_db)]) -> Log
         user_id=user.id,
     ))
     db.execute(delete(LoginFailure).where(LoginFailure.principal_hash == principal_hash))
+    ensure_public_identifier(db, user)
     db.commit()
     return LoginResponse(
         access_token=token,
@@ -126,7 +179,24 @@ def require_roles(*allowed_roles: str):
 
 
 @router.get("/me", response_model=UserResponse)
-def me(user: Annotated[User, Depends(current_user)]) -> UserResponse:
+def me(user: Annotated[User, Depends(current_user)], db: Annotated[Session, Depends(get_db)]) -> UserResponse:
+    # Permite actualizar una sesión creada antes de que existiera el código público.
+    if user.public_identifier is None:
+        ensure_public_identifier(db, user)
+        db.commit()
+    return user_response(user)
+
+
+@router.put("/me", response_model=UserResponse)
+def update_profile(
+    payload: ProfileUpdate,
+    user: Annotated[User, Depends(current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> UserResponse:
+    ensure_public_identifier(db, user)
+    user.display_name = payload.display_name
+    user.phone = payload.phone
+    db.commit()
     return user_response(user)
 
 
