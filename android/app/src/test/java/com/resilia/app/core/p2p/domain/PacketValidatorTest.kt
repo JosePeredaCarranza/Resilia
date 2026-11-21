@@ -72,15 +72,21 @@ class PacketValidatorTest {
     }
 
     @Test
-    fun hopEqualToMaximumCanBeStored() {
+    fun incomingHopEqualToMaximumWouldExceedTheLimit() {
         val packet = packet(
             hopCount = 5,
             maxHops = 5
         )
 
-        assertNull(
+        assertEquals(
+            ProtocolRejectionReason.HOP_LIMIT,
             validator.validate(packet)
         )
+    }
+
+    @Test
+    fun firstHopIsAllowedWhenMaximumIsOne() {
+        assertNull(validator.validate(packet(hopCount = 0, maxHops = 1)))
     }
 
     @Test

@@ -1,38 +1,48 @@
 package com.resilia.app.core.p2p.port
 
 import com.resilia.app.core.p2p.model.InventoryItem
+import com.resilia.app.core.p2p.model.SignatureVerification
 import com.resilia.app.core.protocol.model.ResiliaPacket
 
 interface MessageStore {
-    fun acceptIncoming(
+    /**
+     * [packet] trae el contador del emisor. El adaptador registra un salto al recibir,
+     * conserva el contador menor de las copias equivalentes y confirma después del commit.
+     * [receivedFrom] identifica al emisor del HELLO. [verification] describe su mensaje.
+     */
+    suspend fun acceptIncoming(
         packet: ResiliaPacket,
         contentHash: String,
         canonicalContent: String,
-        receivedFrom: String
+        receivedFrom: String,
+        verification: SignatureVerification
     ): StoreAcceptanceResult
 
-    fun getInventory(): List<InventoryItem>
+    /** Identidades almacenadas, incluso si el mensaje ya no se puede retransmitir. */
+    suspend fun getInventory(): List<InventoryItem>
 
-    fun getPackets(
+    suspend fun getPackets(
         messageIds: Collection<String>
     ): List<ResiliaPacket>
 
-    fun markPendingPeerAck(
+    /** Registra el intento de forma idempotente antes de entregar la trama al transporte. */
+    suspend fun markPendingPeerAck(
         messageId: String,
-        peerId: String
+        peerSenderId: String
     )
 
-    fun getPendingForPeer(
-        peerId: String
+    suspend fun getPendingForPeer(
+        peerSenderId: String
     ): List<ResiliaPacket>
 
-    fun markPeerAcknowledged(
+    /** Confirma el par mensaje/emisor y elimina el pendiente en una misma transacción. */
+    suspend fun markPeerAcknowledged(
         messageId: String,
-        peerId: String
+        peerSenderId: String
     )
 
-    fun clearPendingPeerAck(
+    suspend fun clearPendingPeerAck(
         messageId: String,
-        peerId: String
+        peerSenderId: String
     )
 }

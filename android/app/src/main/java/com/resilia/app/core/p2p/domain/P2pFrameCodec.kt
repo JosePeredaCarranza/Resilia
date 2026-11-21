@@ -460,16 +460,16 @@ class P2pFrameCodec {
         obj[key] as? JsonArray
             ?: invalid(key)
 
-    private companion object {
+    internal companion object {
         const val MAX_IDS_PER_FRAME = 50
-        const val MAX_FRAME_BYTES = 32768
+        private const val MAX_FRAME_BYTES = 32768
 
-        val UUID_V4 = Regex(
+        private val UUID_V4 = Regex(
             "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-" +
                     "[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         )
 
-        val HASH = Regex(
+        private val HASH = Regex(
             "^[0-9a-f]{64}$"
         )
     }

@@ -1,0 +1,60 @@
+{
+  "packet": {
+    "message": {
+      "protocol_version": 1,
+      "id": "550e8400-e29b-41d4-a716-446655440000",
+      "origin_id": "phone-a",
+      "type": "SOS",
+      "priority": "P1",
+      "created_at": "2026-10-31T11:00:00Z",
+      "expires_at": "2026-10-31T13:00:00Z",
+      "max_hops": 5,
+      "payload": {
+        "location": {
+          "lon": -77,
+          "lat": -0.0,
+          "accuracy_m": 1.0
+        },
+        "description": "Señal en 🚑"
+      },
+      "signature": null
+    },
+    "transit": {
+      "hop_count": 0
+    }
+  },
+  "content_hash": "a4507381defcbb58896ba69792e35a7d84de6ec06a6904984250ac5a6b8603ed",
+  "key_id": "clave-desconocida",
+  "signatures": [
+    {
+      "name": "invalid alphabet",
+      "value": "abcd+",
+      "expected": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "invalid length",
+      "value": "abc",
+      "expected": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "undecodable",
+      "value": "A",
+      "expected": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "has padding",
+      "value": "___9__v_-f_3__X_8__x_-__7f_r_-n_5__l_-P_4f_f_93_2__Z_9f_1f_T_9H_z__N_8v_yf_H_8X_w__B_w==",
+      "expected": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "noncanonical trailing bits",
+      "value": "___9__v_-f_3__X_8__x_-__7f_r_-n_5__l_-P_4f_f_93_2__Z_9f_1f_T_9H_z__N_8v_yf_H_8X_w__B_x",
+      "expected": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "canonical encoding with unknown key",
+      "value": "___9__v_-f_3__X_8__x_-__7f_r_-n_5__l_-P_4f_f_93_2__Z_9f_1f_T_9H_z__N_8v_yf_H_8X_w__B_w",
+      "expected": "UNVERIFIED_KEY"
+    }
+  ]
+}

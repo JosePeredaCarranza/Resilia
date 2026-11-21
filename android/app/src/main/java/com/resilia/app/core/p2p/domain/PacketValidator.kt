@@ -1,21 +1,21 @@
 package com.resilia.app.core.p2p.domain
 
 import com.resilia.app.core.p2p.model.ProtocolRejectionReason
+import com.resilia.app.core.protocol.model.MessageSignature
 import com.resilia.app.core.protocol.model.ResiliaMessage
 import com.resilia.app.core.protocol.model.ResiliaMessageType
 import com.resilia.app.core.protocol.model.ResiliaPacket
+import com.resilia.app.core.protocol.model.SignatureAlgorithm
 import kotlinx.serialization.json.*
 import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.Instant
 import java.time.format.DateTimeParseException
+import java.util.Base64
 
 class PacketValidator(
     private val clock: Clock,
-    private val maxMessageBytes: Int = 4096,
-
-    private val isAuthenticatedReceipt:
-        (ResiliaMessage) -> Boolean = { false }
+    private val maxMessageBytes: Int = 4096
 ) {
     init {
         require(maxMessageBytes > 0)
@@ -51,10 +51,7 @@ class PacketValidator(
             return ProtocolRejectionReason.INVALID_FORMAT
         }
 
-        if (
-            packet.transit.hopCount !in 0..64 ||
-            packet.transit.hopCount > message.maxHops
-        ) {
+        if (packet.transit.hopCount !in 0 until message.maxHops) {
             return ProtocolRejectionReason.HOP_LIMIT
         }
 
@@ -93,15 +90,8 @@ class PacketValidator(
             return ProtocolRejectionReason.PAYLOAD_TOO_LARGE
         }
 
-        if (!validSignatureShape(message)) {
-            return ProtocolRejectionReason.INVALID_FORMAT
-        }
-
-        if (
-            message.type == ResiliaMessageType.DELIVERY_RECEIPT &&
-            !isAuthenticatedReceipt(message)
-        ) {
-            return ProtocolRejectionReason.UNAUTHORIZED
+        if (message.signature != null && !hasValidSignatureEncoding(message.signature)) {
+            return ProtocolRejectionReason.INVALID_SIGNATURE
         }
 
         return null
@@ -155,47 +145,22 @@ class PacketValidator(
         }
     }
 
-    private fun validSignatureShape(
-        message: ResiliaMessage
-    ): Boolean {
-
-        val element = try {
-            json.encodeToJsonElement(
-                ResiliaMessage.serializer(),
-                message
-            ).jsonObject["signature"]
-        } catch (_: IllegalArgumentException) {
-            return false
-        }
-
-        if (element == null || element == JsonNull) {
-            return true
-        }
-
-        val obj = element as? JsonObject
-            ?: return false
-
-        if (
-            obj.keys != setOf(
-                "algorithm",
-                "key_id",
-                "value"
-            )
+    private fun hasValidSignatureEncoding(signature: MessageSignature): Boolean {
+        if (signature.algorithm != SignatureAlgorithm.ED25519 ||
+            signature.keyId.codePointCount(0, signature.keyId.length) !in 1..128 ||
+            !BASE64_URL.matches(signature.value)
         ) {
             return false
         }
 
-        val keyId = string(obj["key_id"])
-            ?: return false
+        val decoded = try {
+            Base64.getUrlDecoder().decode(signature.value)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
 
-        val value = string(obj["value"])
-            ?: return false
-
-        return string(obj["algorithm"]) == "Ed25519" &&
-                keyId.isNotEmpty() &&
-                keyId.length <= 128 &&
-                value.isNotEmpty() &&
-                Regex("^[A-Za-z0-9_-]+$").matches(value)
+        return decoded.size == ED25519_SIGNATURE_BYTES &&
+            Base64.getUrlEncoder().withoutPadding().encodeToString(decoded) == signature.value
     }
 
     private fun validLocation(
@@ -314,6 +279,8 @@ class PacketValidator(
     }
 
     private companion object {
+        const val ED25519_SIGNATURE_BYTES = 64
+        val BASE64_URL = Regex("^[A-Za-z0-9_-]+$")
 
         val UUID_V4 = Regex(
             "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-" +

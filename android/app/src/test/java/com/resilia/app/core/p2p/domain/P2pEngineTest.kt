@@ -4,6 +4,7 @@ import com.resilia.app.core.p2p.fake.FakeP2pTransport
 import com.resilia.app.core.p2p.fake.InMemoryMessageStore
 import com.resilia.app.core.p2p.model.*
 import com.resilia.app.core.protocol.model.*
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
@@ -22,7 +23,6 @@ class P2pEngineTest {
     private val hasher = ContentHasher()
 
     private data class Device(
-        val id: String,
         val store: InMemoryMessageStore,
         val transport: FakeP2pTransport,
         val engine: P2pEngine
@@ -31,17 +31,11 @@ class P2pEngineTest {
     private fun device(
         id: String,
         resolvedIds: Set<String> = emptySet(),
-        trustedReceiptIds: Set<String> = emptySet()
+        trustedReceiptIds: Set<String> = emptySet(),
+        endpointId: String = id,
+        store: InMemoryMessageStore = InMemoryMessageStore()
     ): Device {
-
-        val store = InMemoryMessageStore()
-        val transport = FakeP2pTransport(id)
-
-        val validator = PacketValidator(clock) { message ->
-            // Confianza simulada exclusivamente para pruebas.
-            // No representa una verificación criptográfica.
-            message.id in trustedReceiptIds
-        }
+        val transport = FakeP2pTransport(endpointId)
 
         val engine = P2pEngine(
             localSenderId = id,
@@ -55,30 +49,28 @@ class P2pEngineTest {
             receiveMessageUseCase = ReceiveMessageUseCase(
                 store,
                 hasher,
-                validator
-            )
+                PacketValidator(clock)
+            ) { message ->
+                if (message.id in trustedReceiptIds) SignatureVerification.VERIFIED_AUTHORIZED
+                else SignatureVerification.UNVERIFIED_KEY
+            }
         )
 
         transport.bind(engine::onBytes)
 
-        return Device(
-            id,
-            store,
-            transport,
-            engine
-        )
+        return Device(store, transport, engine)
     }
 
-    private fun connect(a: Device, b: Device) {
+    private suspend fun connect(a: Device, b: Device) {
         a.transport.connect(b.transport)
 
-        a.engine.onConnected(b.id)
-        b.engine.onConnected(a.id)
+        a.engine.onConnected(b.transport.endpointId)
+        b.engine.onConnected(a.transport.endpointId)
 
         pump(a, b)
     }
 
-    private fun pump(vararg devices: Device) {
+    private suspend fun pump(vararg devices: Device) {
         repeat(20000) {
             val delivered = devices.count {
                 it.transport.deliverOne()
@@ -137,13 +129,13 @@ class P2pEngineTest {
                 put("accepted_at", "2026-10-31T11:30:00Z")
                 put("receipt_id", uuid(800))
             },
-            signature = null
+            signature = MessageSignature(SignatureAlgorithm.ED25519, "test-key", "A".repeat(86))
         ),
         transit = TransitMetadata(hopCount = 0)
     )
 
     @Test
-    fun messageTravelsFromAToBToC() {
+    fun messageTravelsFromAToBToC() = runTest {
         val a = device("A")
         val b = device("B")
         val c = device("C")
@@ -201,7 +193,7 @@ class P2pEngineTest {
     }
 
     @Test
-    fun missingAckKeepsMessagePendingAndRetriesWithoutDuplicate() {
+    fun missingAckKeepsMessagePendingAndRetriesWithoutDuplicate() = runTest {
         val a = device("A")
         val b = device("B")
 
@@ -237,7 +229,7 @@ class P2pEngineTest {
     }
 
     @Test
-    fun reconnectRetriesPendingAfterLostAck() {
+    fun reconnectWithNewEndpointsRetriesPendingAfterLostAck() = runTest {
         val a = device("A")
         val b = device("B")
 
@@ -253,11 +245,9 @@ class P2pEngineTest {
         a.engine.onDisconnected("B")
         b.engine.onDisconnected("A")
 
-        a.transport.reconnect("B")
-        a.engine.onConnected("B")
-        b.engine.onConnected("A")
-
-        pump(a, b)
+        val restartedA = device("A", endpointId = "endpoint-a2", store = a.store)
+        val restartedB = device("B", endpointId = "endpoint-b2", store = b.store)
+        connect(restartedA, restartedB)
 
         assertEquals(1, b.store.size())
         assertEquals(0, a.store.pendingCount("B"))
@@ -271,7 +261,7 @@ class P2pEngineTest {
     }
 
     @Test
-    fun storageFailureDoesNotProduceSuccessfulAck() {
+    fun storageFailureDoesNotProduceSuccessfulAck() = runTest {
         val a = device("A")
         val b = device("B")
 
@@ -293,7 +283,7 @@ class P2pEngineTest {
     }
 
     @Test
-    fun helloBeforeOnConnectedIsBufferedAndExchangeCompletes() {
+    fun helloBeforeOnConnectedIsBufferedAndExchangeCompletes() = runTest {
         val a = device("A")
         val b = device("B")
 
@@ -320,7 +310,7 @@ class P2pEngineTest {
     }
 
     @Test
-    fun ackFromDifferentSessionCannotClearPending() {
+    fun ackFromDifferentSessionCannotClearPending() = runTest {
         val a = device("A")
         val b = device("B")
 
@@ -357,7 +347,7 @@ class P2pEngineTest {
     }
 
     @Test
-    fun inventoryWithMultiplePagesRequestsP1BeforeP5() {
+    fun inventoryWithMultiplePagesRequestsP1BeforeP5() = runTest {
         val a = device("A")
         val b = device("B")
 
@@ -402,7 +392,7 @@ class P2pEngineTest {
     }
 
     @Test
-    fun updateAnnouncesReceiptAndReceiverRequestsItByDiff() {
+    fun updateAnnouncesReceiptAndReceiverRequestsItByDiff() = runTest {
         val receiptId = uuid(700)
 
         val a = device("A")
@@ -455,7 +445,7 @@ class P2pEngineTest {
     }
 
     @Test
-    fun receiptIsRejectedWithoutAuthenticatedReceiptPolicy() {
+    fun receiptIsRejectedWithoutAuthenticatedReceiptPolicy() = runTest {
         val a = device("A")
         val b = device("B")
 
@@ -481,7 +471,7 @@ class P2pEngineTest {
     }
 
     @Test
-    fun resolvedMessageIsNotAdvertisedWhenPolicySaysResolved() {
+    fun resolvedMessageIsNotAdvertisedWhenPolicySaysResolved() = runTest {
         val packet = sos()
 
         val a = device(

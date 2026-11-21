@@ -2,6 +2,7 @@ package com.resilia.app.core.p2p.fake
 
 import com.resilia.app.core.p2p.domain.ContentHasher
 import com.resilia.app.core.p2p.model.InventoryItem
+import com.resilia.app.core.p2p.model.SignatureVerification
 import com.resilia.app.core.p2p.port.MessageStore
 import com.resilia.app.core.p2p.port.StoreAcceptanceResult
 import com.resilia.app.core.protocol.model.ResiliaPacket
@@ -22,18 +23,18 @@ class InMemoryMessageStore : MessageStore {
 
     private var shouldFailNextWrite = false
 
-    @Synchronized
-    override fun acceptIncoming(
+    override suspend fun acceptIncoming(
         packet: ResiliaPacket,
         contentHash: String,
         canonicalContent: String,
-        receivedFrom: String
-    ): StoreAcceptanceResult {
+        receivedFrom: String,
+        verification: SignatureVerification
+    ): StoreAcceptanceResult = synchronized(this) {
 
         if (shouldFailNextWrite) {
             shouldFailNextWrite = false
 
-            return StoreAcceptanceResult.StorageFailure(
+            return@synchronized StoreAcceptanceResult.StorageFailure(
                 IllegalStateException(
                     "Simulated storage failure"
                 )
@@ -42,15 +43,18 @@ class InMemoryMessageStore : MessageStore {
 
         val id = packet.message.id
         val existing = records[id]
+        val receivedPacket = packet.copy(
+            transit = packet.transit.copy(hopCount = packet.transit.hopCount + 1)
+        )
 
         if (existing == null) {
             records[id] = Triple(
-                packet,
+                receivedPacket,
                 contentHash,
                 canonicalContent
             )
 
-            return StoreAcceptanceResult.Inserted
+            return@synchronized StoreAcceptanceResult.Inserted
         }
 
         val sameHash =
@@ -66,25 +70,24 @@ class InMemoryMessageStore : MessageStore {
             val existingPacket = existing.first
 
             if (
-                packet.transit.hopCount <
+                receivedPacket.transit.hopCount <
                 existingPacket.transit.hopCount
             ) {
                 records[id] = Triple(
-                    packet,
+                    existingPacket.copy(transit = receivedPacket.transit),
                     contentHash,
                     canonicalContent
                 )
             }
 
-            return StoreAcceptanceResult.AlreadyPresent
+            return@synchronized StoreAcceptanceResult.AlreadyPresent
         }
 
-        return StoreAcceptanceResult.IdConflict
+        StoreAcceptanceResult.IdConflict
     }
 
-    @Synchronized
-    override fun getInventory(): List<InventoryItem> {
-        return records.values.map { record ->
+    override suspend fun getInventory(): List<InventoryItem> = synchronized(this) {
+        records.values.map { record ->
             InventoryItem(
                 id = record.first.message.id,
                 contentHash = record.second,
@@ -94,59 +97,54 @@ class InMemoryMessageStore : MessageStore {
         }
     }
 
-    @Synchronized
-    override fun getPackets(
+    override suspend fun getPackets(
         messageIds: Collection<String>
-    ): List<ResiliaPacket> {
-        return messageIds.mapNotNull { id ->
+    ): List<ResiliaPacket> = synchronized(this) {
+        messageIds.mapNotNull { id ->
             records[id]?.first
         }
     }
 
-    @Synchronized
-    override fun markPendingPeerAck(
+    override suspend fun markPendingPeerAck(
         messageId: String,
-        peerId: String
-    ) {
+        peerSenderId: String
+    ): Unit = synchronized(this) {
         pendingByPeer
-            .getOrPut(peerId) {
+            .getOrPut(peerSenderId) {
                 mutableSetOf()
             }
             .add(messageId)
     }
 
-    @Synchronized
-    override fun getPendingForPeer(
-        peerId: String
-    ): List<ResiliaPacket> {
-        return pendingByPeer[peerId]
+    override suspend fun getPendingForPeer(
+        peerSenderId: String
+    ): List<ResiliaPacket> = synchronized(this) {
+        pendingByPeer[peerSenderId]
             .orEmpty()
             .mapNotNull { id ->
                 records[id]?.first
             }
     }
 
-    @Synchronized
-    override fun markPeerAcknowledged(
+    override suspend fun markPeerAcknowledged(
         messageId: String,
-        peerId: String
-    ) {
-        pendingByPeer[peerId]
+        peerSenderId: String
+    ): Unit = synchronized(this) {
+        pendingByPeer[peerSenderId]
             ?.remove(messageId)
 
         acknowledgedByPeer
-            .getOrPut(peerId) {
+            .getOrPut(peerSenderId) {
                 mutableSetOf()
             }
             .add(messageId)
     }
 
-    @Synchronized
-    override fun clearPendingPeerAck(
+    override suspend fun clearPendingPeerAck(
         messageId: String,
-        peerId: String
-    ) {
-        pendingByPeer[peerId]
+        peerSenderId: String
+    ): Unit = synchronized(this) {
+        pendingByPeer[peerSenderId]
             ?.remove(messageId)
     }
 
