@@ -1,4 +1,5 @@
 import time
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -55,6 +56,9 @@ def test_login_me_and_logout(setup):
     assert response.status_code == 200
     token = response.json()["access_token"]
     assert response.json()["user"]["role"] == "UNIVERSITY_USER"
+    assert re.fullmatch(r"RSL-[2-9A-HJ-NP-Z]{6}", response.json()["user"]["public_identifier"])
+    assert response.json()["user"]["display_name"] == "usuario@unmsm.edu.pe"
+    assert response.json()["user"]["phone"] is None
     assert response.json()["expires_in"] is None
     with local_session() as db:
         assert db.get(AuthSession, hash_token(token)) is not None
@@ -64,6 +68,37 @@ def test_login_me_and_logout(setup):
     assert client.post("/v1/auth/logout", headers=headers).status_code == 204
     assert client.post("/v1/auth/logout", headers=headers).status_code == 204
     assert client.get("/v1/auth/me", headers=headers).status_code == 401
+
+
+def test_saved_profile_is_returned_by_a_new_login(setup):
+    client, _ = setup
+    credentials = {"username": "usuario@unmsm.edu.pe", "password": "clave-segura-de-prueba"}
+    first = client.post("/v1/auth/login", json=credentials).json()
+    headers = {"Authorization": f"Bearer {first['access_token']}"}
+    changes = {"display_name": "  Renzo Ccente  ", "phone": "+51 987-654-321"}
+    assert client.put("/v1/auth/me", json=changes).status_code == 401
+    assert client.put("/v1/auth/me", headers=headers, json={**changes, "role": "ADMIN"}).status_code == 422
+    assert client.put("/v1/auth/me", headers=headers, json={**changes, "phone": "teléfono"}).status_code == 422
+    saved = client.put("/v1/auth/me", headers=headers, json=changes)
+    assert saved.status_code == 200
+    expected = {**first["user"], "display_name": "Renzo Ccente", "phone": "+51 987-654-321"}
+    assert saved.json() == expected
+    assert client.post("/v1/auth/login", json=credentials).json()["user"] == expected
+    cleared = client.put("/v1/auth/me", headers=headers, json={"display_name": "Renzo Ccente", "phone": None})
+    assert cleared.json() == {**expected, "phone": None}
+
+
+def test_first_login_retries_public_identifier_collision(setup, monkeypatch):
+    client, local_session = setup
+    with local_session.begin() as db:
+        db.add(User(username="otra-cuenta", password_hash="sin-login", public_identifier="RSL-222222"))
+    choices = iter("222222333333")
+    monkeypatch.setattr("app.auth.secrets.choice", lambda _: next(choices))
+    response = client.post("/v1/auth/login", json={
+        "username": "usuario@unmsm.edu.pe", "password": "clave-segura-de-prueba",
+    })
+    assert response.status_code == 200
+    assert response.json()["user"]["public_identifier"] == "RSL-333333"
 
 
 def test_logout_requires_bearer_but_does_not_reveal_token_existence(setup):

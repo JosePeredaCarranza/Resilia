@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -27,43 +28,45 @@ internal fun MainNavigationBar(
     selected: MainDestination,
     onSelect: (MainDestination) -> Unit,
     onSos: (() -> Unit)?,
+    accountStyle: Boolean = false,
 ) {
     val colors = ResiliaColors
-    Box(Modifier.fillMaxWidth().height(108.dp + WindowInsets.navigationBars.asPaddingValues()
+    Box(Modifier.fillMaxWidth().height((if (accountStyle) 87.dp else 108.dp) + WindowInsets.navigationBars.asPaddingValues()
         .calculateBottomPadding())) {
-        Column(Modifier.matchParentSize().padding(top = 27.dp).background(Brush.linearGradient(
-            listOf(colors.NavStart, colors.NavMiddle, colors.NavEnd),
+        Column(Modifier.matchParentSize().padding(top = if (accountStyle) 18.dp else 27.dp).background(Brush.linearGradient(
+            if (accountStyle) listOf(Color(0xFF1B2C38), Color(0xFF24333F), Color(0xFF182A37))
+            else listOf(colors.NavStart, colors.NavMiddle, colors.NavEnd),
         ))) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.NavBorder))
             Row(Modifier.fillMaxWidth().selectableGroup()
                 .padding(start = 52.dp, end = 52.dp, top = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                NavigationItem("Inicio", if (selected == MainDestination.HOME)
+                NavigationItem("Inicio", if (accountStyle) R.raw.account_nav_home else if (selected == MainDestination.HOME)
                     R.raw.nav_home_selected else R.raw.nav_home,
-                    selected == MainDestination.HOME) { onSelect(MainDestination.HOME) }
+                    selected == MainDestination.HOME, accountStyle) { onSelect(MainDestination.HOME) }
                 Spacer(Modifier.width(50.dp))
-                NavigationItem("Perfil", if (selected == MainDestination.PROFILE)
+                NavigationItem("Perfil", if (accountStyle) R.raw.account_nav_profile else if (selected == MainDestination.PROFILE)
                     R.raw.nav_profile_selected else R.raw.nav_profile,
-                    selected == MainDestination.PROFILE) { onSelect(MainDestination.PROFILE) }
+                    selected == MainDestination.PROFILE, accountStyle) { onSelect(MainDestination.PROFILE) }
             }
         }
         Column(Modifier.align(Alignment.TopCenter)
             .clickable(enabled = onSos != null, role = Role.Button) { onSos?.invoke() },
             horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(65.dp).background(colors.Sos, CircleShape), Alignment.Center) {
-                SvgImage(R.raw.nav_sos, Modifier.size(34.dp))
+                SvgImage(if (accountStyle) R.raw.account_nav_sos else R.raw.nav_sos, Modifier.size(34.dp))
             }
-            Spacer(Modifier.height(9.dp))
+            Spacer(Modifier.height(if (accountStyle) 4.dp else 9.dp))
             AppText("SOS", 12.5f, color = colors.NavLabel, fontFamily = navigationFont)
         }
     }
 }
 
 @Composable
-private fun NavigationItem(label: String, @RawRes icon: Int, selected: Boolean, onClick: () -> Unit) {
+private fun NavigationItem(label: String, @RawRes icon: Int, selected: Boolean, accountStyle: Boolean, onClick: () -> Unit) {
     Column(Modifier.width(50.dp).selectable(selected = selected, role = Role.Tab, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        SvgImage(icon, Modifier.size(29.dp, 31.dp))
+        SvgImage(icon, if (accountStyle) Modifier.size(25.dp) else Modifier.size(29.dp, 31.dp))
         Spacer(Modifier.height(5.dp))
         AppText(label, 12.5f, color = if (selected) ResiliaColors.NavSelected
             else ResiliaColors.NavLabel, fontFamily = navigationFont)

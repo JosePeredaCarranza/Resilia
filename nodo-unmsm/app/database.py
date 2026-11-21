@@ -2,7 +2,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from .core.config import database_url
-from .migrations import remove_session_expiry
+from .migrations import add_user_profile_fields, remove_session_expiry
 
 
 url = database_url()
@@ -24,6 +24,7 @@ class Base(DeclarativeBase):
 def initialize_database() -> None:
     Base.metadata.create_all(bind=engine)
     remove_session_expiry(engine)
+    add_user_profile_fields(engine)
     from .repositories.central_outbox import backfill
     from .services.mobile_updates import backfill_mobile_updates
 

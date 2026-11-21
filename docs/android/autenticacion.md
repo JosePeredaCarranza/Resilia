@@ -20,6 +20,14 @@ La revocación del token anterior queda en una cola cifrada en el mismo archivo.
 
 El backend conserva `POST /v1/auth/logout` y ofrece una [herramienta manual por pérdida del teléfono](../../nodo-unmsm/README.md#sesiones-y-revocación-manual). Una revocación impide usar el token en las API protegidas. No hay una consulta remota obligatoria al abrir la aplicación ni una tarea periódica que cierre las sesiones locales.
 
+## Mi identificador y Mis datos
+
+El nodo asigna un código único `RSL-…` la primera vez que la cuenta inicia sesión con el nuevo esquema. El código se conserva en los siguientes inicios de sesión y es independiente del UUID de la cuenta. `POST /v1/auth/login` y `GET /v1/auth/me` devuelven `public_identifier`, `display_name` y `phone` junto con los campos existentes. El nombre inicial se toma del usuario de la cuenta y el teléfono puede estar vacío.
+
+En Perfil, **Mi identificador** genera un QR con el código público. **Copiar ID** y **Compartir** entregan solo ese código. **Mis datos** muestra el nombre y el teléfono recibidos en la sesión. **Guardar cambios** usa `PUT /v1/auth/me` con el token Bearer y un cuerpo `{"display_name": "...", "phone": null}`. La app actualiza la sesión cifrada tras la confirmación del nodo. Los datos confirmados se pueden consultar sin conexión y para editar se necesita acceso al nodo.
+
+El nodo agrega los campos al arrancar sobre una base existente. Al abrir una de las pantallas con una sesión anterior al cambio, la app intenta completar el perfil mediante `GET /v1/auth/me`. Las preferencias locales del formulario anterior se conservan en el dispositivo y los valores del nuevo formulario proceden de la cuenta del nodo.
+
 ## Respuestas inválidas — JOS-01
 
 El cliente convierte JSON malformado, campos faltantes o valores de sesión inválidos en `InvalidLoginResponseException`. No incluye la respuesta ni las credenciales en el mensaje de error.

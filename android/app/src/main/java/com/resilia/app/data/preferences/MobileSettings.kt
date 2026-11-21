@@ -13,11 +13,8 @@ data class MobileSettings(
     val darkMode: Boolean = true,
 )
 
-data class PersonalData(val name: String = "", val phone: String = "")
-
 class MobileSettingsStore(context: Context) {
     private val settings = context.getSharedPreferences("resilia_mobile_settings", Context.MODE_PRIVATE)
-    private val personal = context.getSharedPreferences("resilia_personal_data", Context.MODE_PRIVATE)
     private val current = MutableStateFlow(MobileSettings(
         alerts = settings.getBoolean("alerts", true),
         sound = settings.getBoolean("sound", true),
@@ -39,13 +36,4 @@ class MobileSettingsStore(context: Context) {
         current.value = next
     }
 
-    fun personalData(accountId: String) = PersonalData(
-        name = personal.getString("name:$accountId", "").orEmpty(),
-        phone = personal.getString("phone:$accountId", "").orEmpty(),
-    )
-
-    fun savePersonalData(accountId: String, data: PersonalData) = personal.edit {
-        putString("name:$accountId", data.name.trim())
-        putString("phone:$accountId", data.phone.trim())
-    }
 }

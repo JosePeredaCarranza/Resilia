@@ -24,13 +24,7 @@ internal fun ProfileHero(username: String, condition: String?) {
     val shape = RoundedCornerShape(16.dp)
     Box(Modifier.fillMaxWidth().heightIn(min = 121.dp).clip(shape)
         .background(ResiliaColors.Card).border(1.dp, ResiliaColors.HeroOutline, shape)) {
-        val statusColor = when (condition) {
-            PersonalStatus.SAFE.condition -> ResiliaColors.Success
-            PersonalStatus.EVACUATING.condition -> ResiliaColors.Warning
-            PersonalStatus.NEEDS_SUPPORT.condition -> ResiliaColors.Support
-            PersonalStatus.URGENT.condition, "Necesito ayuda" -> ResiliaColors.Danger
-            else -> ResiliaColors.Outline
-        }
+        val statusColor = conditionColor(condition)
         Box(Modifier.size(5.dp, 104.dp).background(statusColor, RoundedCornerShape(3.dp)))
         SvgImage(R.raw.profile_mountains, Modifier.offset(249.dp, 41.dp).size(78.dp))
         Row(Modifier.padding(start = 15.dp, end = 15.dp, top = 20.dp, bottom = 20.dp),
@@ -41,33 +35,46 @@ internal fun ProfileHero(username: String, condition: String?) {
             }
             Column(Modifier.weight(1f).padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 AppText(username, 17f, weight = FontWeight.Medium, maxLines = 2)
-                if (condition != null) {
-                    val pillShape = RoundedCornerShape(14.dp)
-                    Row(Modifier.background(statusColor.copy(alpha = 0.14f), pillShape)
-                        .border(1.dp, statusColor, pillShape)
-                        .widthIn(min = 104.dp).padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(9.dp).background(statusColor, RoundedCornerShape(50)))
-                        AppText(condition, 12f, color = statusColor, weight = FontWeight.Medium)
-                    }
-                }
+                if (condition != null) ProfileConditionBadge(condition)
             }
         }
     }
 }
 
 @Composable
-internal fun IdentifierCard(identifier: String, onOpen: () -> Unit, onCopy: () -> Unit) {
-    Row(profileCard().clickable(role = Role.Button, onClickLabel = "Mostrar código QR", onClick = onOpen),
+internal fun ProfileConditionBadge(condition: String, compact: Boolean = false) {
+    val color = conditionColor(condition)
+    val shape = RoundedCornerShape(14.dp)
+    Row(Modifier.background(color.copy(alpha = 0.14f), shape).border(1.dp, color, shape)
+        .widthIn(min = if (compact) 0.dp else 104.dp)
+        .padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 8.dp)) {
+        Box(Modifier.size(if (compact) 7.dp else 9.dp).background(color, RoundedCornerShape(50)))
+        AppText(condition, if (compact) 11f else 12f, color = color, weight = FontWeight.Medium)
+    }
+}
+
+private fun conditionColor(condition: String?) = when (condition) {
+    PersonalStatus.SAFE.condition -> ResiliaColors.Success
+    PersonalStatus.EVACUATING.condition -> ResiliaColors.Warning
+    PersonalStatus.NEEDS_SUPPORT.condition -> ResiliaColors.Support
+    PersonalStatus.URGENT.condition, "Necesito ayuda" -> ResiliaColors.Danger
+    else -> ResiliaColors.Outline
+}
+
+@Composable
+internal fun IdentifierCard(identifier: String?, onOpen: (() -> Unit)?, onCopy: (() -> Unit)?) {
+    Row(profileCard().clickable(enabled = onOpen != null, role = Role.Button,
+        onClickLabel = "Abrir Mi identificador") { onOpen?.invoke() },
         verticalAlignment = Alignment.CenterVertically) {
         SvgImage(R.raw.profile_identifier, Modifier.padding(start = 20.dp).size(25.dp, 27.dp))
         Column(Modifier.weight(1f).padding(start = 20.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             AppText("Mi identificador", 13f, weight = FontWeight.Medium)
-            AppText(identifier, 10f, color = ResiliaColors.Muted, maxLines = 2)
+            AppText(identifier ?: "Identificador pendiente", 10f, color = ResiliaColors.Muted, maxLines = 2)
         }
-        Box(Modifier.padding(end = 8.dp).size(48.dp).clickable(role = Role.Button,
-            onClickLabel = "Copiar identificador", onClick = onCopy), Alignment.Center) {
+        Box(Modifier.padding(end = 8.dp).size(48.dp).clickable(enabled = onCopy != null, role = Role.Button,
+            onClickLabel = "Copiar identificador") { onCopy?.invoke() }, Alignment.Center) {
             SvgImage(R.raw.profile_copy, Modifier.size(20.dp, 21.dp))
         }
     }

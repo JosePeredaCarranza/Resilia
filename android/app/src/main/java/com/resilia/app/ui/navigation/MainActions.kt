@@ -15,4 +15,4 @@ data class MainActions(
     val onLogout: (() -> Unit)? = null,
 )
 
-enum class MainDestination { HOME, PROFILE, CHECK_IN, OFFLINE_DATA, INCIDENT, SETTINGS, REPORTS }
+enum class MainDestination { HOME, PROFILE, CHECK_IN, OFFLINE_DATA, INCIDENT, SETTINGS, REPORTS, IDENTIFIER, PERSONAL_DATA }

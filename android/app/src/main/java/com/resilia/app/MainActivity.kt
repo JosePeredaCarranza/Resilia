@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
                     val homeState by homeViewModel.state.collectAsState()
                     val checkInState by checkInViewModel.state.collectAsState()
                     val offlineState by offlineViewModel.state.collectAsState()
+                    val profileEdit by loginViewModel.profileEdit.collectAsState()
                     navigation.SaveableStateProvider(session.user.id) { MainScreens(
                         user = session.user,
                         state = homeState,
@@ -142,6 +143,10 @@ class MainActivity : ComponentActivity() {
                         mobileSettings = app.mobileSettings,
                         incident = { back -> IncidentScreen(incidentViewModel, back) },
                         onOpenIncident = incidentViewModel::reset,
+                        profileEdit = profileEdit,
+                        onSaveProfile = loginViewModel::saveProfile,
+                        onOpenPersonalData = loginViewModel::resetProfileFeedback,
+                        onRefreshProfile = loginViewModel::restoreProfileDetails,
                     ) }
                 }
             }

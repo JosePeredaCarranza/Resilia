@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.resilia.app.data.auth.InvalidLoginResponseException
 import com.resilia.app.data.auth.LoginHttpException
 import com.resilia.app.data.auth.LoginResponse
+import com.resilia.app.data.auth.ProfileUpdate
 import com.resilia.app.data.auth.SessionRepository
 import com.resilia.app.data.auth.SessionStorageException
 import java.io.IOException
@@ -15,6 +16,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+data class ProfileEditState(
+    val isSaving: Boolean = false,
+    val message: String? = null,
+    val hasError: Boolean = false,
+)
 
 data class LoginUiState(
     val username: String = "",
@@ -30,6 +37,8 @@ class LoginViewModel(
 ) : ViewModel() {
     private val _state = MutableStateFlow(LoginUiState())
     val state = _state.asStateFlow()
+    private val _profileEdit = MutableStateFlow(ProfileEditState())
+    val profileEdit = _profileEdit.asStateFlow()
 
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     val messages = messageChannel.receiveAsFlow()
@@ -93,6 +102,7 @@ class LoginViewModel(
             try {
                 sessions.logout()
                 _state.update { LoginUiState(isRestoringSession = false) }
+                _profileEdit.value = ProfileEditState()
                 retryRevocations()
             } catch (_: IOException) {
                 messageChannel.send("No se pudo cerrar sesión")
@@ -107,6 +117,47 @@ class LoginViewModel(
             } catch (_: IOException) {
                 // La cola permanece guardada para reintentar sin bloquear el acceso local.
             }
+        }
+    }
+
+    fun resetProfileFeedback() {
+        if (!_profileEdit.value.isSaving) _profileEdit.value = ProfileEditState()
+    }
+
+    suspend fun restoreProfileDetails(): Boolean {
+        val active = session ?: return false
+        if (active.user.publicIdentifier != null) return true
+        return try {
+            val response = sessions.refreshProfile(active)
+            _state.update { if (it.session?.access_token == active.access_token) it.copy(session = response) else it }
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    fun saveProfile(profile: ProfileUpdate) {
+        val active = session ?: return
+        if (_profileEdit.value.isSaving) return
+        _profileEdit.value = ProfileEditState(isSaving = true)
+        viewModelScope.launch {
+            val result = try {
+                val response = sessions.saveProfile(active, profile)
+                _state.update {
+                    if (it.session?.access_token == active.access_token) it.copy(session = response) else it
+                }
+                ProfileEditState(message = "Cambios guardados")
+            } catch (error: LoginHttpException) {
+                val message = when (error.statusCode) {
+                    401 -> "La sesión ya no tiene acceso al nodo"
+                    422 -> "Revisa el nombre y el número de teléfono"
+                    else -> "No se pudieron guardar los cambios"
+                }
+                ProfileEditState(message = message, hasError = true)
+            } catch (_: IOException) {
+                ProfileEditState(message = "No se pudieron guardar los cambios. Intenta de nuevo.", hasError = true)
+            }
+            if (session?.access_token == active.access_token) _profileEdit.value = result
         }
     }
 

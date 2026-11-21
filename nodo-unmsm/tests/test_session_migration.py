@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.database import Base, get_db
 from app.main import create_app
-from app.migrations import remove_session_expiry
+from app.migrations import add_user_profile_fields, remove_session_expiry
 from app.models import AuthSession, User
 from app.security import hash_token
 
@@ -70,3 +70,32 @@ def test_new_session_can_be_stored_after_migration(legacy_database):
         db.commit()
     with Session(engine) as db:
         assert db.get(AuthSession, hash_token("token-nuevo")) is not None
+
+
+def test_profile_migration_keeps_legacy_account_and_session(legacy_database):
+    engine = legacy_database
+    with engine.begin() as connection:
+        connection.execute(text("DROP INDEX ix_users_public_identifier"))
+        for column in ("public_identifier", "display_name", "phone"):
+            connection.execute(text(f"ALTER TABLE users DROP COLUMN {column}"))
+    remove_session_expiry(engine)
+    add_user_profile_fields(engine)
+    add_user_profile_fields(engine)
+    with Session(engine) as db:
+        old_account_id = db.get(AuthSession, hash_token("token-legacy")).user_id
+        assert db.get(User, old_account_id).public_identifier is None
+    app = create_app(init_database=False)
+
+    def test_db():
+        with Session(engine) as db:
+            yield db
+
+    app.dependency_overrides[get_db] = test_db
+    headers = {"Authorization": "Bearer token-legacy"}
+    with TestClient(app) as client:
+        response = client.get("/v1/auth/me", headers=headers)
+        assert response.status_code == 200
+        profile = response.json()
+        assert profile["id"] == old_account_id
+        assert profile["public_identifier"].startswith("RSL-")
+        assert client.get("/v1/auth/me", headers=headers).json() == profile
