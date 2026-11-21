@@ -42,7 +42,7 @@ private fun Badge(text: String, color: Color? = null) {
     AppText(text, 10f,
         modifier = (if (color == null) modifier.border(1.dp, ResiliaColors.Muted, shape) else modifier)
             .padding(horizontal = 10.dp, vertical = 5.dp),
-        color = if (color == null) ResiliaColors.Secondary else ResiliaColors.AppBackground,
+        color = if (color == null) ResiliaColors.Secondary else ResiliaColors.DarkBackground,
         weight = if (color == null) FontWeight.Medium else FontWeight.Bold)
 }
 

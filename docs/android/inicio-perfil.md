@@ -3,7 +3,26 @@
 Responsable: José Pereda. Seguimiento: #22.
 
 Pantallas de referencia: Figma `246:563` (Avisos oficiales), `210:743`
-(Mis envíos), `210:901` (Alertas cercanas) y `210:425` (Perfil).
+(Mis envíos), `210:901` (Alertas cercanas), `210:425` (Perfil), `74:647`
+(Reporte de peligro), `220:441` (Configuración) y `222:611` (Mis reportes).
+
+## Actualización de los flujos móviles (#53)
+
+- Reportar peligro crea un incidente P2 en Room con el tipo elegido, las
+  preguntas rápidas y el texto del formulario. Usa la sincronización existente.
+  La foto opcional se selecciona en Android y se conserva en el dispositivo
+  para consultarla desde el detalle. El protocolo v1 envía los datos del reporte.
+- SOS, Check-in y Reporte de peligro conservan la cabecera visible al desplazar
+  sus formularios y respetan los márgenes del sistema.
+- Perfil muestra el último check-in vigente con su color. Mi identificador
+  muestra un QR con el UUID de la cuenta y también permite copiarlo.
+- Mis datos guarda el nombre y teléfono opcional en el dispositivo, por cuenta.
+  Mis reportes usa los datos reales y permite buscar, filtrar y abrir el detalle.
+- Configuración y Notificaciones abren los mismos ajustes. El sonido y la vibración
+  se aplican a los avisos y alertas que entran durante una sesión, sujetos a permisos
+  del sistema. Compartir ubicación es voluntario y utiliza una posición reciente
+  disponible del sistema cuando se crea un mensaje. Español (Perú) es el idioma
+  disponible, y Privacidad abre los ajustes de permisos de Android.
 
 ## Flujo y organización
 
@@ -42,11 +61,8 @@ No hay cambios de esquema ni migraciones en esta entrega.
   pantalla está observada. Room notifica inmediatamente inserciones y ACK.
 - No hay mensajes de demostración precargados. Una lista vacía conserva solo
   la estructura y el título de la pestaña. Los errores de lectura permiten reintentar.
-- **Perfil:** muestra el nombre de usuario y el identificador reales de la
-  cuenta. El identificador se puede copiar. El estado personal solo aparece
-  cuando el reporte propio más reciente es un CHECK_IN vigente; un SOS o
-  INCIDENT posterior impide conservar un antiguo «Estoy bien». No se inventan
-  un nombre personal, un teléfono ni un identificador RSL.
+- **Perfil:** muestra el nombre guardado en Mis datos o el usuario de la
+  cuenta. El estado personal se toma del último check-in vigente.
 
 ## Integración del resto de pantallas
 

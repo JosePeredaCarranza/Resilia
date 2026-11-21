@@ -63,7 +63,7 @@ Evidencia de esta entrega: 243 pruebas backend con SQLite/PostgreSQL; 113 prueba
 
 - Nearby en dos/tres teléfonos físicos: descubrimiento, permisos, relevo, recuperación, pantalla apagada, reinicio del dispositivo, consumo y restricciones del fabricante.
 - R1: central real. R2: claves, política de pares y DELIVERY_RECEIPT firmado. Los fixtures de pruebas no son esos servicios.
-- Las acciones sin pantalla implementada en main (por ejemplo Reportar peligro, configuración y datos personales) no adquieren una interfaz inventada en esta entrega. Su caso de creación de incidente ya existe, pero su pantalla debe conectarse al diseño correspondiente.
+- La entrega de [Inicio y Perfil](inicio-perfil.md#actualización-de-los-flujos-móviles-53) documenta el formulario de incidentes y los ajustes añadidos después de esta integración.
 - Retención/cuota física, relojes incorrectos, pruebas de carga/consumo, despliegue y aprobación de otro integrante antes de integrar el PR.
 
 Referencias: [servicios foreground](https://developer.android.com/develop/background-work/services/fgs/service-types), [estado de red y VALIDATED](https://developer.android.com/develop/connectivity/network-ops/reading-network-state), [WorkManager](https://developer.android.com/jetpack/androidx/releases/work), [Tink](https://github.com/tink-crypto/tink-java/releases).

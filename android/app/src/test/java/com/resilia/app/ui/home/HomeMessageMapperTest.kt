@@ -90,11 +90,11 @@ class HomeMessageMapperTest {
     }
 
     @Test
-    fun aNewSosDoesNotKeepAnOlderCheckInAsTheCurrentCondition() {
+    fun creatingASosDoesNotReplaceTheCurrentCheckIn() {
         val checkIn = stored("checkin", ResiliaMessageType.CHECK_IN, local = true,
             createdAt = now.minusSeconds(300).toString())
         val sos = stored("sos", ResiliaMessageType.SOS, local = true)
-        assertNull(homeMessages(listOf(checkIn, sos), now).condition)
+        assertEquals("Necesito ayuda", homeMessages(listOf(checkIn, sos), now).condition)
     }
 
     private fun stored(

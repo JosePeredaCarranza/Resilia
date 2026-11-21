@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -20,7 +21,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpSize
 import com.resilia.app.ui.theme.ResiliaColors
+import com.resilia.app.ui.theme.LocalResiliaDark
 
 @Composable
 internal fun FeatureHeader(
@@ -28,12 +31,16 @@ internal fun FeatureHeader(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     fontFamily: FontFamily? = null,
+    @RawRes backIcon: Int? = null,
+    backIconSize: DpSize = DpSize(27.dp, 27.dp),
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(modifier.fillMaxWidth().heightIn(min = 55.dp).padding(end = 16.dp),
         verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Volver" }) {
-            AppText("←", 27f, color = ResiliaColors.Icon)
+            if (backIcon == null) AppText("←", 27f, color = ResiliaColors.Icon)
+            else SvgImage(backIcon, Modifier.size(backIconSize.width, backIconSize.height),
+                if (LocalResiliaDark.current) null else ColorFilter.tint(ResiliaColors.Icon))
         }
         AppText(title, 17f, modifier = Modifier.weight(1f).semantics { heading() },
             weight = FontWeight.SemiBold, fontFamily = fontFamily)
@@ -59,7 +66,7 @@ internal fun FeatureButton(
     enabled: Boolean = true,
     @RawRes icon: Int? = null,
     color: Color = ResiliaColors.Accent,
-    contentColor: Color = ResiliaColors.AppBackground,
+    contentColor: Color = ResiliaColors.DarkBackground,
     disabledColor: Color = color.copy(alpha = 0.35f),
 ) {
     Button(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().heightIn(min = 46.dp),

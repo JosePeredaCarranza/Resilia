@@ -22,7 +22,7 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): MessageEntity?
 
-    @Query("SELECT * FROM messages ORDER BY priority_rank ASC, created_at DESC")
+    @Query("SELECT * FROM messages ORDER BY priority_rank ASC, created_at DESC, rowid DESC")
     fun observeAllMessages(): Flow<List<MessageEntity>>
 
     @Query("""

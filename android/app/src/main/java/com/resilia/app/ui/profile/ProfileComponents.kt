@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.resilia.app.R
+import com.resilia.app.ui.checkin.PersonalStatus
 import com.resilia.app.ui.components.AppText
 import com.resilia.app.ui.components.SvgImage
 import com.resilia.app.ui.theme.ResiliaColors
@@ -23,9 +24,14 @@ internal fun ProfileHero(username: String, condition: String?) {
     val shape = RoundedCornerShape(16.dp)
     Box(Modifier.fillMaxWidth().heightIn(min = 121.dp).clip(shape)
         .background(ResiliaColors.Card).border(1.dp, ResiliaColors.HeroOutline, shape)) {
-        val safe = condition == "Estoy bien"
-        Box(Modifier.size(5.dp, 104.dp).background(if (safe) ResiliaColors.Success
-            else ResiliaColors.Outline, RoundedCornerShape(3.dp)))
+        val statusColor = when (condition) {
+            PersonalStatus.SAFE.condition -> ResiliaColors.Success
+            PersonalStatus.EVACUATING.condition -> ResiliaColors.Warning
+            PersonalStatus.NEEDS_SUPPORT.condition -> ResiliaColors.Support
+            PersonalStatus.URGENT.condition, "Necesito ayuda" -> ResiliaColors.Danger
+            else -> ResiliaColors.Outline
+        }
+        Box(Modifier.size(5.dp, 104.dp).background(statusColor, RoundedCornerShape(3.dp)))
         SvgImage(R.raw.profile_mountains, Modifier.offset(249.dp, 41.dp).size(78.dp))
         Row(Modifier.padding(start = 15.dp, end = 15.dp, top = 20.dp, bottom = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(21.dp)) {
@@ -36,14 +42,14 @@ internal fun ProfileHero(username: String, condition: String?) {
             Column(Modifier.weight(1f).padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 AppText(username, 17f, weight = FontWeight.Medium, maxLines = 2)
                 if (condition != null) {
-                    Row(Modifier.background(if (safe) ResiliaColors.SuccessSurface else ResiliaColors.Card,
-                        RoundedCornerShape(14.dp)).border(1.dp,
-                        if (safe) ResiliaColors.Success else ResiliaColors.Outline, RoundedCornerShape(14.dp))
+                    val pillShape = RoundedCornerShape(14.dp)
+                    Row(Modifier.background(statusColor.copy(alpha = 0.14f), pillShape)
+                        .border(1.dp, statusColor, pillShape)
                         .widthIn(min = 104.dp).padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (safe) SvgImage(R.raw.profile_status_dot, Modifier.size(9.dp))
-                        AppText(condition, 12f, weight = FontWeight.Medium)
+                        Box(Modifier.size(9.dp).background(statusColor, RoundedCornerShape(50)))
+                        AppText(condition, 12f, color = statusColor, weight = FontWeight.Medium)
                     }
                 }
             }
@@ -52,8 +58,9 @@ internal fun ProfileHero(username: String, condition: String?) {
 }
 
 @Composable
-internal fun IdentifierCard(identifier: String, onCopy: () -> Unit) {
-    Row(profileCard(), verticalAlignment = Alignment.CenterVertically) {
+internal fun IdentifierCard(identifier: String, onOpen: () -> Unit, onCopy: () -> Unit) {
+    Row(profileCard().clickable(role = Role.Button, onClickLabel = "Mostrar código QR", onClick = onOpen),
+        verticalAlignment = Alignment.CenterVertically) {
         SvgImage(R.raw.profile_identifier, Modifier.padding(start = 20.dp).size(25.dp, 27.dp))
         Column(Modifier.weight(1f).padding(start = 20.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             AppText("Mi identificador", 13f, weight = FontWeight.Medium)
@@ -80,6 +87,7 @@ internal fun ProfileMenuRow(@RawRes icon: Int, title: String, subtitle: String, 
     }
 }
 
+@Composable
 private fun profileCard(): Modifier {
     val shape = RoundedCornerShape(14.dp)
     return Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(shape)

@@ -33,8 +33,8 @@ internal fun ConnectionBanner(status: ConnectionStatus) {
         Column {
             val mode = if (status.isOnline) "Con conexión" else "Modo sin conexión"
             val mesh = if (status.isMeshActive) "P2P Activo" else "P2P Inactivo"
-            AppText("$mode · $mesh", 12f, color = ResiliaColors.AppBackground, weight = FontWeight.Medium)
-            AppText("${status.nearbyDevices} dispositivos cercanos", 10f, color = ResiliaColors.AppBackground)
+            AppText("$mode · $mesh", 12f, color = ResiliaColors.DarkBackground, weight = FontWeight.Medium)
+            AppText("${status.nearbyDevices} dispositivos cercanos", 10f, color = ResiliaColors.DarkBackground)
         }
     }
 }
@@ -66,10 +66,10 @@ private fun ActionButton(
         .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
-        Box(Modifier.size(24.dp).background(ResiliaColors.AppBackground, CircleShape), Alignment.Center) {
+        Box(Modifier.size(24.dp).background(ResiliaColors.DarkBackground, CircleShape), Alignment.Center) {
             AppText(symbol, 13f, color = color, weight = FontWeight.Bold)
         }
-        AppText(title, textSize, color = ResiliaColors.AppBackground, weight = FontWeight.Bold)
+        AppText(title, textSize, color = ResiliaColors.DarkBackground, weight = FontWeight.Bold)
     }
 }
 

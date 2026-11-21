@@ -9,6 +9,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.resilia.app.ui.theme.ResiliaColors
 
@@ -21,6 +22,7 @@ internal fun AppText(
     weight: FontWeight = FontWeight.Normal,
     maxLines: Int = Int.MAX_VALUE,
     fontFamily: FontFamily? = null,
+    align: TextAlign = TextAlign.Start,
 ) {
     Text(
         text = text,
@@ -33,6 +35,7 @@ internal fun AppText(
             lineHeight = (size * 1.2f).sp,
             fontWeight = weight,
             fontFamily = fontFamily,
+            textAlign = align,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         ),
     )

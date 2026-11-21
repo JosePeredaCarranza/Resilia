@@ -1,7 +1,10 @@
 package com.resilia.app.ui.home
 
+import com.resilia.app.core.protocol.model.ResiliaMessageType
+import java.time.Instant
+
 enum class HomeTab(val title: String, val heading: String) {
-    NOTICES("Avisos oficiales", "Avisos oficiales"),
+    NOTICES("Avisos oficiales", "AVISOS OFICIALES"),
     SENT("Mis envíos", "MENSAJES RECIENTES"),
     ALERTS("Alertas cercanas", "ALERTAS CERCANAS"),
 }
@@ -19,6 +22,9 @@ data class HomeMessage(
     val time: String,
     val origin: String,
     val isVerified: Boolean = false,
+    val type: ResiliaMessageType? = null,
+    val summary: String = "",
+    val createdAt: Instant? = null,
 )
 
 data class HomeMessages(
