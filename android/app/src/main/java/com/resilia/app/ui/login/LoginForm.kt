@@ -16,17 +16,22 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import com.resilia.app.R
@@ -97,18 +102,21 @@ private fun LoginField(
     onPasswordVisibilityChange: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(layout.dp(20f))
+    var focused by remember { mutableStateOf(false) }
+    val fontSize = if (focused) 14f else 12f
 
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
             .clip(shape)
             .background(ResiliaColors.Background)
             .border(layout.dp(1f), ResiliaColors.Outline, shape),
         singleLine = true,
         textStyle = TextStyle(
             color = ResiliaColors.TextPrimary,
-            fontSize = layout.sp(12f),
+            fontSize = layout.sp(fontSize),
             fontWeight = FontWeight.ExtraLight,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         ),
@@ -118,7 +126,10 @@ private fun LoginField(
         } else {
             VisualTransformation.None
         },
-        keyboardOptions = KeyboardOptions(imeAction = imeAction),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (isPassword) KeyboardType.Password else KeyboardType.Text,
+            imeAction = imeAction,
+        ),
         keyboardActions = keyboardActions,
         decorationBox = { input ->
             Row(
@@ -130,7 +141,7 @@ private fun LoginField(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
                         LoginText(
-                            placeholder, 12f, FontWeight.ExtraLight, ResiliaColors.TextPrimary, layout,
+                            placeholder, fontSize, FontWeight.ExtraLight, ResiliaColors.TextPrimary, layout,
                         )
                     }
                     input()

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -23,7 +24,7 @@ fun LoginScreen(
     BoxWithConstraints(Modifier.fillMaxSize().background(ResiliaColors.Background)) {
         val layout = LoginLayout(maxWidth)
 
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
             Box(Modifier.fillMaxWidth().height(layout.height)) {
                 LoginHeader(layout)
                 LoginHighlights(layout)
