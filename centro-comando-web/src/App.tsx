@@ -1,155 +1,197 @@
 // src/App.tsx
-import { useState, useEffect } from 'react';
-import type { ResiliaPacket, AttentionStatus, MessageType } from './types/resilia';
-import { DashboardStats } from './components/DashboardStats';
-import { MessagesTable } from './components/MessagesTable';
-import { MapPanel } from './components/MapPanel';
-import { fetchNodePackages } from './services/api';
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { DashboardStats } from './components/DashboardStats.tsx';
+import { MapPanel } from './components/MapPanel.tsx';
+import { MessagesTable } from './components/MessagesTable.tsx';
+import { canReadReports } from './services/auth/models.ts';
+import type { LoginSession } from './services/auth/models.ts';
+import { createBrowserServices } from './services/browser-services.ts';
+import { ApiError } from './services/http/errors.ts';
+import {
+  buildDemoSummary,
+  createInitialDemoReports,
+  createSimulatedDemoReport,
+} from './services/reports/demo-fixtures.ts';
+import { mergeReportPages, resolveSelectedReport } from './services/reports/merge-reports.ts';
+import type { ReportItem, ReportSummary } from './services/reports/models.ts';
+import type { MessageType } from './types/resilia.ts';
 
-const INITIAL_PACKETS: ResiliaPacket[] = [
-  {
-    message: {
-      protocol_version: 1,
-      id: '550e8400-e29b-41d4-a716-446655440000',
-      origin_id: 'android-fisi-8f42',
-      type: 'SOS',
-      priority: 'P1',
-      created_at: new Date().toISOString(),
-      expires_at: new Date(Date.now() + 86400000).toISOString(),
-      max_hops: 8,
-      payload: {
-        description: 'Persona atrapada en escalera por sismo, requiere brigada',
-        building: 'Facultad de Ingeniería de Sistemas e Informática (FISI)',
-        floor: 3,
-        location: { lat: -12.0553, lon: -77.0805, accuracy_m: 8 },
-      },
-      signature: {
-        algorithm: 'Ed25519',
-        key_id: 'key-brigada-01',
-        value: 'eyJhbGciOiJFZDI1NTE5In0',
-      },
-    },
-    transit: { hop_count: 2 },
-    local_state: {
-      attention_status: 'NEW',
-      auth_status: 'VERIFIED',
-      received_at: new Date().toISOString(),
-      ack_node: true,
-      ack_central: false,
-    },
-  },
-  {
-    message: {
-      protocol_version: 1,
-      id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
-      origin_id: 'android-med-2a10',
-      type: 'INCIDENT',
-      priority: 'P2',
-      created_at: new Date(Date.now() - 300000).toISOString(),
-      expires_at: new Date(Date.now() + 43200000).toISOString(),
-      max_hops: 10,
-      payload: {
-        description: 'Puerta vehicular N° 3 bloqueada por escombros',
-        building: 'Puerta 3 - Av. Amézaga',
-        floor: null,
-        location: { lat: -12.0571, lon: -77.0822, accuracy_m: 12 },
-      },
-      signature: null,
-    },
-    transit: { hop_count: 4 },
-    local_state: {
-      attention_status: 'IN_REVIEW',
-      auth_status: 'UNVERIFIED',
-      received_at: new Date().toISOString(),
-      ack_node: true,
-      ack_central: true,
-    },
-  },
-];
+const PAGE_LIMIT = 20;
+
+function initServices() {
+  try {
+    return { services: createBrowserServices(), error: null as string | null };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'No se pudieron iniciar los servicios web';
+    return { services: null, error: message };
+  }
+}
+
+const { services, error: servicesInitError } = initServices();
+
+function formatError(err: unknown): { kind: 'auth' | 'forbidden' | 'network' | 'other'; message: string } {
+  if (err instanceof ApiError) {
+    if (err.code === 'unauthenticated' || err.code === 'credentials') {
+      return { kind: 'auth', message: `${err.message} (HTTP ${err.status ?? 401}). Verifica o vuelve a iniciar sesión.` };
+    }
+    if (err.code === 'forbidden') {
+      return { kind: 'forbidden', message: `${err.message} (HTTP 403). Se requiere rol OPERATOR o ADMIN.` };
+    }
+    if (err.code === 'network' || err.code === 'timeout') {
+      return { kind: 'network', message: 'Sin conexión con el Nodo RESILIA UNMSM. Verifica que FastAPI esté activo.' };
+    }
+    return { kind: 'other', message: err.message };
+  }
+  return { kind: 'other', message: 'Ocurrió un error inesperado al consultar el nodo.' };
+}
 
 function App() {
-  const [packets, setPackets] = useState<ResiliaPacket[]>(INITIAL_PACKETS);
-  const [selectedPacket, setSelectedPacket] = useState<ResiliaPacket | undefined>(INITIAL_PACKETS[0]);
-  const [filterType, setFilterType] = useState<MessageType | 'ALL'>('ALL');
-  const [backendOnline, setBackendOnline] = useState<boolean>(false);
-  const [syncCursor, setSyncCursor] = useState<string | undefined>(undefined);
+  const [session, setSession] = useState<LoginSession | null>(() => services?.auth.restore() ?? null);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
 
-  const sincronizarConBackend = async () => {
-    const res = await fetchNodePackages(syncCursor);
-    setBackendOnline(res.isOnline);
-    if (res.packets && res.packets.length > 0) {
-      setPackets((prev) => {
-        const existingIds = new Set(prev.map((p) => p.message.id));
-        const nuevos = res.packets!.filter((p) => !existingIds.has(p.message.id));
-        return [...nuevos, ...prev];
-      });
-    }
-    if (res.nextCursor) setSyncCursor(res.nextCursor);
-  };
+  const [demoMode, setDemoMode] = useState(false);
+  const [filterType, setFilterType] = useState<MessageType | 'ALL'>('ALL');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [items, setItems] = useState<ReportItem[]>([]);
+  const [summary, setSummary] = useState<ReportSummary | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [conflictCount, setConflictCount] = useState(0);
+
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [statusBanner, setStatusBanner] = useState<{ kind: string; message: string } | null>(
+    servicesInitError ? { kind: 'other', message: servicesInitError } : null,
+  );
 
   useEffect(() => {
-    sincronizarConBackend();
+    if (!services) return;
+    return services.startRevocationRetries();
   }, []);
 
-  const simularBatchIngesta = () => {
-    const pabellones = ['FISI', 'Facultad de Letras', 'Comedor Universitario', 'Biblioteca Central', 'FIEE'];
-    const tipos: MessageType[] = ['SOS', 'INCIDENT', 'NOTICE', 'CHECK_IN'];
-    const tipoElegido = tipos[Math.floor(Math.random() * tipos.length)];
-    const esSos = tipoElegido === 'SOS';
+  useEffect(() => {
+    if (demoMode || !services || !session) return;
+    if (!canReadReports(session.user)) return;
 
-    const nuevoPaquete: ResiliaPacket = {
-      message: {
-        protocol_version: 1,
-        id: crypto.randomUUID(),
-        origin_id: `android-node-${Math.floor(1000 + Math.random() * 9000)}`,
-        type: tipoElegido,
-        priority: esSos ? 'P1' : tipoElegido === 'INCIDENT' ? 'P2' : 'P3',
-        created_at: new Date().toISOString(),
-        expires_at: new Date(Date.now() + 86400000).toISOString(),
-        max_hops: 8,
-        payload: {
-          title: tipoElegido === 'NOTICE' ? 'Comunicado preventivo de brigada universitaria' : undefined,
-          condition: tipoElegido === 'CHECK_IN' ? 'Estudiante reporta encontrarse ileso en punto de reunión' : undefined,
-          description: 'Reporte transmitido mediante malla P2P Nearby Connections',
-          building: pabellones[Math.floor(Math.random() * pabellones.length)],
-          floor: Math.floor(1 + Math.random() * 4),
-          location: {
-            lat: -12.0553 + (Math.random() - 0.5) * 0.006,
-            lon: -77.0805 + (Math.random() - 0.5) * 0.006,
-            accuracy_m: Math.floor(5 + Math.random() * 15),
-          },
-        },
-        signature: Math.random() > 0.5 ? { algorithm: 'Ed25519', key_id: 'key-unmsm', value: 'sig_ed25519_valid' } : null,
-      },
-      transit: { hop_count: Math.floor(Math.random() * 6) },
-      local_state: {
-        attention_status: 'NEW',
-        auth_status: 'UNVERIFIED',
-        received_at: new Date().toISOString(),
-        ack_node: true,
-        ack_central: false,
-      },
-    };
+    const controller = new AbortController();
+    const filters = filterType === 'ALL' ? {} : { type: filterType };
 
-    setPackets((prev) => [nuevoPaquete, ...prev]);
-    setSelectedPacket(nuevoPaquete);
+    void (async () => {
+      await Promise.resolve();
+      if (controller.signal.aborted) return;
+      setLoading(true);
+      setStatusBanner(null);
+      try {
+        const [page, totals] = await Promise.all([
+          services.reports.list({ ...filters, limit: PAGE_LIMIT }, controller.signal),
+          services.reports.summary(filters, controller.signal),
+        ]);
+        if (controller.signal.aborted) return;
+        const merged = mergeReportPages([], page.items);
+        setItems(merged.items);
+        setSummary(totals);
+        setNextCursor(page.next_cursor);
+        setConflictCount(merged.conflicts.length);
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
+        setStatusBanner(formatError(err));
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+
+    return () => controller.abort();
+  }, [session, filterType, demoMode, reloadKey]);
+
+  const handleLogin = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!services) return;
+    setAuthBusy(true);
+    setStatusBanner(null);
+    try {
+      const nextSession = await services.auth.login(username, password);
+      setSession(nextSession);
+      setPassword('');
+      setDemoMode(false);
+    } catch (err) {
+      setStatusBanner(formatError(err));
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
-  const handleStatusChange = (id: string, newStatus: AttentionStatus) => {
-    setPackets((prev) =>
-      prev.map((pkt) =>
-        pkt.message.id === id && pkt.local_state
-          ? { ...pkt, local_state: { ...pkt.local_state, attention_status: newStatus } }
-          : pkt
-      )
-    );
+  const handleLogout = () => {
+    services?.auth.logout();
+    setSession(null);
+    if (!demoMode) {
+      setItems([]);
+      setSummary(null);
+      setNextCursor(null);
+      setSelectedId(null);
+    }
   };
 
-  const filteredPackets = filterType === 'ALL' ? packets : packets.filter((p) => p.message.type === filterType);
+  const handleToggleDemo = () => {
+    if (!demoMode) {
+      const demoItems = createInitialDemoReports();
+      setDemoMode(true);
+      setItems(demoItems);
+      setSummary(buildDemoSummary(demoItems));
+      setNextCursor(null);
+      setSelectedId(demoItems[0]?.message.id ?? null);
+      setConflictCount(0);
+      setStatusBanner(null);
+    } else {
+      setDemoMode(false);
+      setItems([]);
+      setSummary(null);
+      setNextCursor(null);
+      setSelectedId(null);
+      setReloadKey((k) => k + 1);
+    }
+  };
+
+  const handleSimulateDemo = () => {
+    if (!demoMode) return;
+    const simulated = createSimulatedDemoReport();
+    setItems((prev) => {
+      const merged = mergeReportPages([simulated], prev);
+      setSummary(buildDemoSummary(merged.items));
+      return merged.items;
+    });
+    setSelectedId(simulated.message.id);
+  };
+
+  const handleLoadMore = async () => {
+    if (!services || !nextCursor || demoMode || loadingMore) return;
+    const filters = filterType === 'ALL' ? {} : { type: filterType };
+    setLoadingMore(true);
+    try {
+      const page = await services.reports.list({ ...filters, limit: PAGE_LIMIT, cursor: nextCursor });
+      setItems((prev) => {
+        const merged = mergeReportPages(prev, page.items);
+        if (merged.conflicts.length > 0) setConflictCount((c) => c + merged.conflicts.length);
+        return merged.items;
+      });
+      setNextCursor(page.next_cursor);
+    } catch (err) {
+      setStatusBanner(formatError(err));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const visibleItems =
+    demoMode && filterType !== 'ALL' ? items.filter((item) => item.message.type === filterType) : items;
+  const selectedReport = resolveSelectedReport(visibleItems, selectedId);
+  const roleAllowed = session ? canReadReports(session.user) : false;
 
   return (
     <div style={{ backgroundColor: '#F4F6F9', minHeight: '100vh', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
-      {/* Franja superior institucional UNMSM */}
       <div
         style={{
           backgroundColor: '#4A0710',
@@ -165,7 +207,6 @@ function App() {
         <span>Facultad de Ingeniería de Sistemas e Informática (FISI) • Red de Emergencia P2P</span>
       </div>
 
-      {/* Encabezado Principal Guinda San Marcos */}
       <header
         style={{
           backgroundColor: '#6B0F1A',
@@ -175,6 +216,8 @@ function App() {
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '12px',
           boxShadow: '0 4px 10px rgba(0,0,0,0.12)',
         }}
       >
@@ -185,14 +228,16 @@ function App() {
           <h1 style={{ margin: '4px 0 0 0', fontSize: '22px', fontWeight: 800, letterSpacing: '0.5px', fontFamily: 'Georgia, serif' }}>
             RESILIA — CENTRO DE COMANDO UNMSM
           </h1>
-          <div style={{ color: backendOnline ? '#86EFAC' : '#FDE68A', fontSize: '12px', marginTop: '4px' }}>
-            {backendOnline
-              ? '● Conectado a Nodo RESILIA UNMSM (GET /v1/sync/updates)'
-              : '● Modo Operativo Local (Simulación activa — esperando FastAPI en localhost:8000)'}
+          <div style={{ color: demoMode ? '#FDE68A' : session ? '#86EFAC' : '#FCA5A5', fontSize: '12px', marginTop: '4px' }}>
+            {demoMode
+              ? '● Modo Demostración Explícito (datos ficticios separados del nodo real)'
+              : session
+              ? `● Sesión activa: ${session.user.username} (${session.user.role}) — API /v1/reports`
+              : '● Sin sesión activa — inicia sesión con cuenta OPERATOR o ADMIN'}
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <select
             value={filterType}
             onChange={(e) => setFilterType(e.target.value as MessageType | 'ALL')}
@@ -213,53 +258,193 @@ function App() {
             <option value="CHECK_IN">Solo CHECK_IN (P4)</option>
           </select>
 
+          {!demoMode && session && roleAllowed && (
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              disabled={loading}
+              style={{
+                backgroundColor: '#FFFFFF',
+                color: '#6B0F1A',
+                border: '1px solid #FFFFFF',
+                padding: '9px 14px',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                fontWeight: 700,
+                fontSize: '12px',
+              }}
+            >
+              {loading ? 'Consultando...' : '↻ Actualizar Nodo'}
+            </button>
+          )}
+
+          {demoMode && (
+            <button
+              type="button"
+              onClick={handleSimulateDemo}
+              style={{
+                backgroundColor: '#D4AF37',
+                color: '#3B070E',
+                border: 'none',
+                padding: '9px 16px',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                fontWeight: 800,
+                fontSize: '12px',
+              }}
+            >
+              + Simular Reporte Demo
+            </button>
+          )}
+
           <button
-            onClick={sincronizarConBackend}
+            type="button"
+            onClick={handleToggleDemo}
             style={{
-              backgroundColor: '#FFFFFF',
-              color: '#6B0F1A',
-              border: '1px solid #FFFFFF',
-              padding: '9px 14px',
+              backgroundColor: 'transparent',
+              color: '#FDE68A',
+              border: '1px solid #D4AF37',
+              padding: '9px 12px',
               borderRadius: '4px',
               cursor: 'pointer',
               fontWeight: 700,
               fontSize: '12px',
             }}
           >
-            ↻ Sincronizar Nodo
+            {demoMode ? 'Salir de Modo Demo' : 'Modo Demo'}
           </button>
 
-          <button
-            onClick={simularBatchIngesta}
-            style={{
-              backgroundColor: '#D4AF37',
-              color: '#3B070E',
-              border: 'none',
-              padding: '9px 16px',
-              borderRadius: '4px',
-              cursor: 'pointer',
-              fontWeight: 800,
-              fontSize: '12px',
-            }}
-          >
-            + Simular Recepción P2P
-          </button>
+          {session && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              style={{
+                backgroundColor: '#4A0710',
+                color: '#FFFFFF',
+                border: '1px solid rgba(255,255,255,0.3)',
+                padding: '9px 12px',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                fontWeight: 600,
+                fontSize: '12px',
+              }}
+            >
+              Cerrar sesión
+            </button>
+          )}
         </div>
       </header>
 
-      {/* Contenido Principal */}
       <main style={{ padding: '24px 28px', maxWidth: '1400px', margin: '0 auto' }}>
-        <DashboardStats packets={packets} />
+        {statusBanner && (
+          <div
+            style={{
+              marginBottom: '16px',
+              padding: '12px 16px',
+              borderRadius: '6px',
+              backgroundColor: statusBanner.kind === 'auth' || statusBanner.kind === 'forbidden' ? '#FEF2F2' : '#FFFBEB',
+              border: '1px solid #F59E0B',
+              color: '#7C2D12',
+              fontSize: '13px',
+              fontWeight: 600,
+            }}
+          >
+            ⚠ {statusBanner.message}
+          </div>
+        )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1.75fr', gap: '22px' }}>
-          <MapPanel selectedPacket={selectedPacket} />
-          <MessagesTable
-            packets={filteredPackets}
-            selectedId={selectedPacket?.message.id}
-            onSelect={setSelectedPacket}
-            onStatusChange={handleStatusChange}
-          />
-        </div>
+        {conflictCount > 0 && (
+          <div
+            style={{
+              marginBottom: '16px',
+              padding: '10px 16px',
+              borderRadius: '6px',
+              backgroundColor: '#FEF2F2',
+              border: '1px solid #DC2626',
+              color: '#991B1B',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+          >
+            ⚠ Se detectaron {conflictCount} conflictos de contenido inmutable para un mismo UUID (conservados sin sobrescribir).
+          </div>
+        )}
+
+        {!demoMode && !session && (
+          <form
+            onSubmit={handleLogin}
+            style={{
+              maxWidth: '420px',
+              margin: '32px auto',
+              backgroundColor: '#FFFFFF',
+              padding: '24px',
+              borderRadius: '6px',
+              border: '1px solid #E2E8F0',
+              borderTop: '4px solid #6B0F1A',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            <h2 style={{ margin: 0, color: '#6B0F1A', fontSize: '18px' }}>Acceso al Centro de Comando</h2>
+            <p style={{ margin: 0, color: '#64748B', fontSize: '12px' }}>
+              Ingresa con una cuenta con rol <strong>OPERATOR</strong> o <strong>ADMIN</strong> del Nodo UNMSM.
+            </p>
+            <input
+              type="text"
+              placeholder="Usuario"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              style={{ padding: '10px', borderRadius: '4px', border: '1px solid #CBD5E1' }}
+            />
+            <input
+              type="password"
+              placeholder="Contraseña"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              style={{ padding: '10px', borderRadius: '4px', border: '1px solid #CBD5E1' }}
+            />
+            <button
+              type="submit"
+              disabled={authBusy}
+              style={{
+                backgroundColor: '#6B0F1A',
+                color: '#FFFFFF',
+                border: 'none',
+                padding: '10px',
+                borderRadius: '4px',
+                fontWeight: 700,
+                cursor: authBusy ? 'wait' : 'pointer',
+              }}
+            >
+              {authBusy ? 'Autenticando...' : 'Iniciar sesión'}
+            </button>
+          </form>
+        )}
+
+        {!demoMode && session && !roleAllowed && (
+          <div style={{ padding: '20px', backgroundColor: '#FEF2F2', border: '1px solid #FCA5A5', borderRadius: '6px', color: '#991B1B' }}>
+            La cuenta <strong>{session.user.username}</strong> tiene rol <strong>{session.user.role}</strong> y no cuenta con permiso administrativo para consultar <code>/v1/reports</code>.
+          </div>
+        )}
+
+        {(demoMode || (session && roleAllowed)) && (
+          <>
+            <DashboardStats items={visibleItems} summary={summary} />
+            <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1.75fr', gap: '22px' }}>
+              <MapPanel selectedReport={selectedReport} />
+              <MessagesTable
+                items={visibleItems}
+                selectedId={selectedReport?.message.id}
+                onSelect={(item) => setSelectedId(item.message.id)}
+                hasMore={!demoMode && nextCursor !== null}
+                loadingMore={loadingMore}
+                onLoadMore={handleLoadMore}
+              />
+            </div>
+          </>
+        )}
       </main>
     </div>
   );
