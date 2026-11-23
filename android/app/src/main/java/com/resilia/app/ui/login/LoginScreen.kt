@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.resilia.app.ui.components.rememberFormKeyboard
 import com.resilia.app.ui.theme.ResiliaColors
 
 @Composable
@@ -21,10 +22,11 @@ fun LoginScreen(
     onPasswordVisibilityChange: () -> Unit,
     onLogin: () -> Unit,
 ) {
+    val keyboard = rememberFormKeyboard()
     BoxWithConstraints(Modifier.fillMaxSize().background(ResiliaColors.Background)) {
         val layout = LoginLayout(maxWidth)
 
-        Box(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxSize().then(keyboard.outsideTaps()).imePadding().verticalScroll(rememberScrollState())) {
             Box(Modifier.fillMaxWidth().height(layout.height)) {
                 LoginHeader(layout)
                 LoginHighlights(layout)
@@ -34,9 +36,12 @@ fun LoginScreen(
                     onUsernameChange = onUsernameChange,
                     onPasswordChange = onPasswordChange,
                     onPasswordVisibilityChange = onPasswordVisibilityChange,
-                    onLogin = onLogin,
+                    onLogin = {
+                        keyboard.dismiss()
+                        onLogin()
+                    },
+                    keyboard = keyboard,
                 )
-                LoginAlternatives(layout)
             }
         }
     }

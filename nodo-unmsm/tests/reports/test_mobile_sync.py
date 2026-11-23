@@ -87,8 +87,41 @@ def test_status_only_discloses_current_account_messages_and_real_confirmations(r
 def test_mobile_routes_require_an_active_internal_account(report_node, name, status):
     client = report_node.client
     assert client.get("/v1/sync/updates", headers=report_node.headers(name)).status_code == status
+    assert client.get("/v1/mobile/sent", headers=report_node.headers(name)).status_code == status
     assert client.post("/v1/mobile/message-status", json={"protocol_version": 1, "message_ids": []},
                        headers=report_node.headers(name)).status_code == status
+
+
+def test_sent_history_requires_authenticated_ownership_and_survives_restart(report_node):
+    node = report_node
+    member = node.headers("member")
+    owner = node.client.get("/v1/auth/me", headers=member).json()["id"]
+    first = node.packet(origin=owner)
+    second = node.packet(kind="CHECK_IN", origin=owner, priority="P3")
+    relayed = node.packet(origin=owner)
+    relayed["transit"]["hop_count"] = 1
+    spoofed_origin = node.packet(origin=owner)
+    node.ingest(spoofed_origin)
+    node.ingest(first)  # Recibido antes por otro usuario; el titular después acredita su propia copia.
+    response = node.client.post("/v1/messages/batch", headers=member, json={
+        "protocol_version": 1, "batch_id": str(uuid4()), "sender_id": "device-owner",
+        "messages": [first, second, relayed, first],
+    })
+    assert response.status_code == 200, response.text
+    assert all(item["result"] != "REJECTED" for item in response.json()["results"])
+
+    initial = node.client.get("/v1/mobile/sent", headers=member, params={"limit": 1}).json()
+    assert initial["has_more"] is True
+    assert initial["items"][0]["packet"] == first
+    assert initial["items"][0]["node"]["receipt_id"] == response.json()["results"][0]["receipt_id"]
+    assert node.client.get("/v1/mobile/sent").json()["items"] == []
+    cursor = initial["next_cursor"]
+    assert node.client.get("/v1/mobile/sent", params={"cursor": cursor}).status_code == 400
+    node.engine.dispose()
+    with node.connect() as restarted:
+        page = restarted.get("/v1/mobile/sent", headers=member, params={"cursor": cursor}).json()
+    assert [item["packet"] for item in page["items"]] == [second]
+    assert page["has_more"] is False
 
 
 def test_feed_sequence_is_committed_in_order_under_concurrent_publishers(report_node):

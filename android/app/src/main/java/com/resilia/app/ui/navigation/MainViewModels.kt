@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.map
 internal fun ResiliaApplication.mainViewModelFactory() = viewModelFactory {
     initializer { LoginViewModel(sessions) }
     initializer { createHomeViewModel() }
-    initializer { SosViewModel(creation, messages) }
+    initializer { SosViewModel(creation, messages, ::findSosPosition) }
     initializer { CheckInViewModel(creation) }
     initializer { IncidentViewModel(creation, reportPhotos) }
     initializer { createOfflineDataViewModel() }
@@ -38,7 +38,7 @@ private fun ResiliaApplication.createHomeViewModel(): HomeViewModel {
     }
     val storedMessages = combine(messages.observeStoredMessages(), sessions.current, trustReady) { stored, session, trusted ->
         val accountId = session?.user?.id
-        stored.filter { !it.isLocalOrigin || it.message.originId == accountId }.map { entry ->
+        stored.filter { it.isVisibleTo(accountId) }.map { entry ->
             entry.copy(
                 isLocalOrigin = entry.message.originId == accountId,
                 verificationStatus = if (trusted) entry.verificationStatus else "UNVERIFIED",
@@ -57,6 +57,6 @@ private fun ResiliaApplication.createOfflineDataViewModel(): OfflineDataViewMode
     }
     return OfflineDataViewModel(
         messages, preferences, { synchronizer.synchronize(force = true) },
-        lastSync = lastSync,
+        lastSync = lastSync, ownerId = sessions.current.map { it?.user?.id },
     )
 }

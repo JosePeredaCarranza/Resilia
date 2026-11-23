@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from ..auth import current_user, require_roles
 from ..database import get_db
 from ..models import CentralOutbox, MessageReception, ReceivedMessage, User
-from ..schemas.mobile import MobileUpdatesPage, OwnMessageStatusPage, OwnMessageStatusRequest
+from ..schemas.mobile import MobileSentPage, MobileUpdatesPage, OwnMessageStatusPage, OwnMessageStatusRequest
+from ..services.mobile_sent import sent_page
 from ..services.mobile_updates import cursor_position, updates_page
 from .messages import node_id
 
@@ -33,17 +34,41 @@ def mobile_updates(db: Database, user: Account,
         raise HTTPException(status_code=503, detail="No se pudieron consultar las actualizaciones") from None
 
 
+@router.get("/v1/mobile/sent", response_model=MobileSentPage)
+def mobile_sent(db: Database, user: Account,
+    cursor: Annotated[str | None, Query(max_length=1024)] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 50):
+    try:
+        return sent_page(db, cursor, limit, user.id, node_id)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="No se pudo consultar el historial de envíos") from None
+
+
 @router.post("/v1/mobile/message-status", response_model=OwnMessageStatusPage)
 def own_message_status(payload: OwnMessageStatusRequest, db: Database, user: Account):
     try:
-        owned = db.scalars(select(ReceivedMessage.id).where(
-            ReceivedMessage.id.in_(set(payload.message_ids)), ReceivedMessage.message["origin_id"].as_string() == user.id,
-        )).all()
+        latest_receipt_id = (
+            select(MessageReception.receipt_id)
+            .where(MessageReception.message_id == ReceivedMessage.id)
+            .order_by(MessageReception.accepted_at.desc(), MessageReception.receipt_id.desc())
+            .limit(1)
+            .correlate(ReceivedMessage)
+            .scalar_subquery()
+        )
+        rows = db.execute(
+            select(ReceivedMessage.id, MessageReception, CentralOutbox)
+            .select_from(ReceivedMessage)
+            .outerjoin(MessageReception, MessageReception.receipt_id == latest_receipt_id)
+            .outerjoin(CentralOutbox, CentralOutbox.message_id == ReceivedMessage.id)
+            .where(
+                ReceivedMessage.id.in_(set(payload.message_ids)),
+                ReceivedMessage.message["origin_id"].as_string() == user.id,
+            )
+        )
         items = []
-        for message_id in owned:
-            reception = db.scalars(select(MessageReception).where(MessageReception.message_id == message_id)
-                .order_by(MessageReception.accepted_at.desc(), MessageReception.receipt_id.desc()).limit(1)).first()
-            central = db.get(CentralOutbox, message_id)
+        for message_id, reception, central in rows:
             confirmed = central and central.state == "DELIVERED" and central.ack_scope == "ACK_CENTRAL" and all((
                 central.central_receiver_id, central.central_receipt_id, central.central_accepted_at,
             ))

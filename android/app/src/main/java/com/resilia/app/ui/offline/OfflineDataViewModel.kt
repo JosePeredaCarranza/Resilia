@@ -7,11 +7,16 @@ import com.resilia.app.data.local.model.LocalMessageStatus
 import com.resilia.app.data.preferences.OfflinePreferencesStore
 import com.resilia.app.data.repository.MessageRepository
 import com.resilia.app.data.repository.StoredMessage
+import com.resilia.app.ui.home.byPriority
+import com.resilia.app.ui.home.toCard
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
@@ -24,6 +29,7 @@ class OfflineDataViewModel(
     private val onRequestManualSync: (suspend () -> Result<Instant>)? = null,
     private val allocatedBytes: Long = DEFAULT_ALLOCATED_BYTES,
     lastSync: Flow<Instant?> = flowOf(null),
+    ownerId: Flow<String?>? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -43,11 +49,28 @@ class OfflineDataViewModel(
             } }
         }
         viewModelScope.launch {
-            combine(
-                messageRepository.observeStoredMessages(),
-                preferencesStore.enabledResources
-            ) { messages, enabledSet ->
-                buildUiState(messages, enabledSet)
+            val stored = messageRepository.observeStoredMessages()
+            val visible = ownerId?.let { accounts ->
+                combine(stored, accounts) { messages, owner ->
+                    messages.filter { it.isVisibleTo(owner) }
+                }
+            } ?: stored
+            val clock = flow {
+                while (true) {
+                    emit(Instant.now())
+                    delay(60_000)
+                }
+            }
+            val measuredMessages = visible.map { messages ->
+                val usedBytes = messages.sumOf { stored ->
+                    Json.encodeToString(stored.message).toByteArray(Charsets.UTF_8).size.toLong()
+                }
+                messages to usedBytes
+            }
+
+            combine(measuredMessages, preferencesStore.enabledResources, clock) {
+                (messages, usedBytes), enabledSet, now ->
+                buildUiState(messages, enabledSet, now, usedBytes)
             }.collect { computed ->
                 _state.update { current ->
                     computed.copy(
@@ -112,8 +135,15 @@ class OfflineDataViewModel(
 
     private fun buildUiState(
         messages: List<StoredMessage>,
-        enabledSet: Set<OfflineResourceKind>
+        enabledSet: Set<OfflineResourceKind>,
+        now: Instant,
+        usedBytes: Long,
     ): OfflineDataUiState {
+        val isPending: (StoredMessage) -> Boolean = {
+            it.isLocalOrigin && !it.acknowledgedByNode &&
+                it.status != LocalMessageStatus.EXPIRED && it.status != LocalMessageStatus.REJECTED &&
+                Instant.parse(it.message.expiresAt) > now
+        }
         val notices = messages.filter { it.message.type == ResiliaMessageType.NOTICE }
         val emergencies = messages.filter {
             it.message.type == ResiliaMessageType.SOS || it.message.type == ResiliaMessageType.INCIDENT
@@ -129,27 +159,23 @@ class OfflineDataViewModel(
                 kind = OfflineResourceKind.NOTICES,
                 enabled = OfflineResourceKind.NOTICES in enabledSet,
                 savedCount = notices.size,
-                pendingCount = notices.count { !it.acknowledgedByNode && it.isLocalOrigin }
+                pendingCount = notices.count(isPending)
             ),
             OfflineResource(
                 kind = OfflineResourceKind.EMERGENCY,
                 enabled = OfflineResourceKind.EMERGENCY in enabledSet,
                 savedCount = emergencies.size,
-                pendingCount = emergencies.count { !it.acknowledgedByNode && it.isLocalOrigin }
+                pendingCount = emergencies.count(isPending)
             ),
             OfflineResource(
                 kind = OfflineResourceKind.P2P_MESSAGES,
                 enabled = OfflineResourceKind.P2P_MESSAGES in enabledSet,
                 savedCount = p2pMessages.size,
-                pendingCount = p2pMessages.count { !it.acknowledgedByNode && it.isLocalOrigin }
+                pendingCount = p2pMessages.count(isPending)
             )
         )
 
-        val usedBytes = messages.sumOf { stored ->
-            Json.encodeToString(stored.message).toByteArray(Charsets.UTF_8).size.toLong()
-        }
-
-        val hasPending = messages.any { !it.acknowledgedByNode && it.isLocalOrigin }
+        val hasPending = messages.any(isPending)
         val status = when {
             hasPending -> OfflineSyncStatus.READY
             _state.value.lastSyncedAt != null -> OfflineSyncStatus.UP_TO_DATE
@@ -161,6 +187,8 @@ class OfflineDataViewModel(
             allocatedBytes = allocatedBytes,
             syncStatus = status,
             resources = resources,
+            p2pMessages = p2pMessages.filter { it.status != LocalMessageStatus.REJECTED }
+                .sortedWith(byPriority).map { it.toCard(now) },
             isLoading = false
         )
     }

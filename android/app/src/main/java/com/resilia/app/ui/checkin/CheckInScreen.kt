@@ -93,18 +93,24 @@ fun CheckInScreen(
                     AppText(PersonalStatus.URGENT.condition, 13f, weight = FontWeight.SemiBold,
                         fontFamily = checkInFont)
                 }
+                if (urgent) {
+                    AppText("Para pedir ayuda inmediata, usa SOS.", 13f,
+                        modifier = Modifier.padding(start = 4.dp, top = 10.dp),
+                        color = ResiliaColors.Muted, fontFamily = checkInFont)
+                }
                 state.errorMessage?.let {
                     Spacer(Modifier.height(14.dp))
                     FeatureMessage(it, isError = true)
                 }
-                state.feedbackMessage?.let {
-                    Spacer(Modifier.height(14.dp))
-                    FeatureMessage(it)
-                }
             }
         }
-        FeatureButton(if (state.isSubmitting) "REGISTRANDO…" else "REGISTRAR MI ESTADO",
-            enabled = state.selectedStatus != null && !state.isSubmitting,
+        val actionLabel = when {
+            state.isSubmitting -> "REGISTRANDO…"
+            state.isSaved -> "ESTADO GUARDADO"
+            else -> "REGISTRAR MI ESTADO"
+        }
+        FeatureButton(actionLabel,
+            enabled = state.selectedStatus != null && !state.isSubmitting && !state.isSaved,
             color = ResiliaColors.Accent, contentColor = ResiliaColors.DarkBackground,
             disabledColor = Color(0xFF2B464B),
             modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp),

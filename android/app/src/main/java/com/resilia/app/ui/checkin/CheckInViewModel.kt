@@ -7,6 +7,7 @@ import com.resilia.app.domain.creation.GeoCoordinates
 import com.resilia.app.domain.creation.LocalCreationRequest
 import com.resilia.app.domain.creation.LocalCreationResult
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -17,19 +18,30 @@ class CheckInViewModel(
 
     private val _state = MutableStateFlow(CheckInUiState())
     val state = _state.asStateFlow()
+    private var submission: Job? = null
+
+    fun clearAccount() {
+        submission?.cancel()
+        _state.value = CheckInUiState()
+    }
+
+    fun reset() {
+        if (!_state.value.isSubmitting) _state.value = CheckInUiState()
+    }
 
     fun onStatusSelected(status: PersonalStatus) {
         _state.update {
-            it.copy(selectedStatus = status, errorMessage = null, feedbackMessage = null)
+            if (it.isSubmitting || it.selectedStatus == status) it
+            else it.copy(selectedStatus = status, isSaved = false, errorMessage = null)
         }
     }
 
     fun submit(request: CheckInRequest) {
-        if (_state.value.isSubmitting) return
+        val current = _state.value
+        if (current.isSubmitting || current.isSaved || request.status != current.selectedStatus) return
+        _state.value = current.copy(isSubmitting = true, errorMessage = null)
 
-        viewModelScope.launch {
-            _state.update { it.copy(isSubmitting = true, errorMessage = null, feedbackMessage = null) }
-
+        submission = viewModelScope.launch {
             val domainRequest = LocalCreationRequest.CheckIn(
                 condition = request.condition,
                 building = request.building,
@@ -37,15 +49,7 @@ class CheckInViewModel(
             )
 
             when (val result = createLocalMessageUseCase.execute(domainRequest)) {
-                is LocalCreationResult.Success -> {
-                    _state.update {
-                        it.copy(
-                            isSubmitting = false,
-                            selectedStatus = request.status,
-                            feedbackMessage = "Estado guardado localmente (${result.packet.message.id.take(8)}). Pendiente de envío P2P/Nodo."
-                        )
-                    }
-                }
+                is LocalCreationResult.Success -> _state.update { it.copy(isSubmitting = false, isSaved = true) }
                 is LocalCreationResult.Failure -> {
                     _state.update { it.copy(isSubmitting = false, errorMessage = result.reason) }
                 }

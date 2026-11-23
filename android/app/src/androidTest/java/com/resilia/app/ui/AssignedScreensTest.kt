@@ -44,7 +44,7 @@ class AssignedScreensTest {
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithContentDescription(PersonalStatus.URGENT.condition).assertIsSelected()
         compose.onNodeWithText("REGISTRAR MI ESTADO").performClick()
-        compose.onNodeWithText("Vista de prueba:", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("El registro de check-in no está disponible.").assertExists()
         compose.onNodeWithContentDescription("Volver").performClick()
         compose.onNodeWithText("Perfil").performClick()
         compose.onNodeWithText("Datos sin conexión").performClick()
@@ -85,6 +85,8 @@ class AssignedScreensTest {
         }
         compose.onNodeWithText("REGISTRANDO…").assertIsNotEnabled()
         compose.onNodeWithContentDescription(PersonalStatus.EVACUATING.condition).assertIsNotEnabled()
+        compose.runOnIdle { state = state.copy(isSubmitting = false, isSaved = true) }
+        compose.onNodeWithText("ESTADO GUARDADO").assertIsDisplayed().assertIsNotEnabled()
     }
 
     @Test

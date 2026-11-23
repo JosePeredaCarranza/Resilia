@@ -1,6 +1,6 @@
 # Sincronización del móvil con el Nodo UNMSM
 
-Implementación del 20 de noviembre de 2026, seguimiento [#49](https://github.com/JosePeredaCarranza/Resilia/issues/49). Se conserva el lote de mensajes v1. Ambas rutas nuevas requieren Bearer y una cuenta activa UNIVERSITY_USER, BRIGADIST, OPERATOR o ADMIN. Cuenta inactiva/token revocado: 401; rol externo: 403; fallo de almacenamiento: 503. Ninguno de estos errores cierra automáticamente la sesión local.
+Implementación del 20 de noviembre de 2026, seguimiento [#49](https://github.com/JosePeredaCarranza/Resilia/issues/49). Se conserva el lote de mensajes v1. Las rutas móviles requieren Bearer y una cuenta activa UNIVERSITY_USER, BRIGADIST, OPERATOR o ADMIN. Cuenta inactiva/token revocado: 401; rol externo: 403; fallo de almacenamiento: 503. Ninguno de estos errores cierra automáticamente la sesión local.
 
 ## Avisos guardados en el nodo
 
@@ -26,6 +26,16 @@ El cursor pertenece al nodo y a la cuenta. No se modifica ni se reutiliza con ot
 Los avisos vencidos se omiten, pero avanzan la posición de la página. Por ello, una página vacía con has_more=true exige continuar. Android guarda todos los elementos y el cursor en una sola transacción; ante conflicto, cancelación o fallo de SQLite no avanza el cursor.
 
 No se atribuye confianza institucional por proceder de esta ruta: el móvil comprueba firma y permisos de la clave. Sin provisión R2, el aviso sigue no verificado.
+
+## Historial de envíos
+
+`GET /v1/mobile/sent?cursor=<opaco>&limit=50`
+
+La página contiene `protocol_version`, `items`, `next_cursor` y `has_more`. Cada elemento contiene `packet` (paquete v1) y `node` (acuse `ACK_NODE`). El cursor pertenece a la cuenta y a este historial. La primera llamada omite el cursor y el límite es de 1 a 50.
+
+El Nodo indexa SOS, incidentes y check-ins admitidos con cero saltos cuando el usuario autenticado que envía el lote coincide con el autor. Guarda el vínculo y el acuse en la misma transacción de recepción. Los reportes anteriores a ese registro carecen de la asociación autenticada necesaria para entrar en el historial. Los reportes recibidos solo por retransmisión siguen disponibles por los flujos existentes.
+
+Android repone el historial en Room por cuenta de forma idempotente, incluso si un mensaje ya venció. Esto permite ver envíos confirmados tras cambiar de instalación. Los envíos pendientes permanecen en el dispositivo original hasta que se sincronicen.
 
 ## Acuses de mensajes propios
 

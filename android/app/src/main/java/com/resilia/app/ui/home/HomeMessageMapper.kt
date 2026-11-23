@@ -9,26 +9,28 @@ import java.time.Instant
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+internal val byPriority = compareBy<StoredMessage> { it.message.priority.ordinal }
+    .thenByDescending { Instant.parse(it.message.createdAt) }
+
 internal fun homeMessages(messages: List<StoredMessage>, now: Instant): HomeMessages {
     val visible = messages.filter { it.status != LocalMessageStatus.REJECTED }
     val own = visible.filter { it.isLocalOrigin && it.message.type in reportTypes }
-        .sortedByDescending { Instant.parse(it.message.createdAt) }
+        .sortedWith(byPriority)
     val received = visible.filter {
         !it.isLocalOrigin && it.status != LocalMessageStatus.EXPIRED &&
             Instant.parse(it.message.expiresAt) > now
     }
-    val currentCondition = own.firstOrNull {
+    val currentCondition = own.filter {
         it.message.type == ResiliaMessageType.CHECK_IN &&
             it.status != LocalMessageStatus.EXPIRED && Instant.parse(it.message.expiresAt) > now
-    }?.text("condition")
+    }.maxByOrNull { Instant.parse(it.message.createdAt) }?.text("condition")
 
     return HomeMessages(
         notices = received.filter { it.message.type == ResiliaMessageType.NOTICE }
-            .sortedByDescending { Instant.parse(it.message.createdAt) }.map { it.toCard(now) },
+            .sortedWith(byPriority).map { it.toCard(now) },
         sent = own.map { it.toCard(now) },
         alerts = received.filter { it.message.type in alertTypes }
-            .sortedWith(compareBy<StoredMessage> { it.message.priority.ordinal }
-                .thenByDescending { Instant.parse(it.message.createdAt) }).map { it.toCard(now) },
+            .sortedWith(byPriority).map { it.toCard(now) },
         condition = currentCondition,
     )
 }
@@ -41,12 +43,15 @@ private val alertTypes = setOf(ResiliaMessageType.SOS, ResiliaMessageType.INCIDE
 private fun StoredMessage.text(key: String): String? =
     (message.payload[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 
-private fun StoredMessage.toCard(now: Instant): HomeMessage {
+internal fun StoredMessage.toCard(now: Instant): HomeMessage {
+    val createdAt = Instant.parse(message.createdAt)
     val description = text("description").orEmpty()
     val title = when (message.type) {
         ResiliaMessageType.SOS -> "SOS: $description"
         ResiliaMessageType.INCIDENT -> "Peligro: $description"
         ResiliaMessageType.CHECK_IN -> "Check-in: ${text("condition").orEmpty()}"
+        ResiliaMessageType.REPORT_CONFIRMATION -> "Confirmación de reporte"
+        ResiliaMessageType.DELIVERY_RECEIPT -> "Acuse de entrega"
         else -> text("title").orEmpty()
     }
     return HomeMessage(
@@ -60,12 +65,12 @@ private fun StoredMessage.toCard(now: Instant): HomeMessage {
             else -> MessageUrgency.LOW
         },
         delivery = if (isLocalOrigin) deliveryLabels(now) else emptyList(),
-        time = relativeTime(Instant.parse(message.createdAt), now),
+        time = relativeTime(createdAt, now),
         origin = message.originId,
         isVerified = verificationStatus == "VERIFIED_AUTHORIZED",
         type = message.type,
         summary = if (message.type == ResiliaMessageType.CHECK_IN) text("condition").orEmpty() else description,
-        createdAt = Instant.parse(message.createdAt),
+        createdAt = createdAt,
     )
 }
 

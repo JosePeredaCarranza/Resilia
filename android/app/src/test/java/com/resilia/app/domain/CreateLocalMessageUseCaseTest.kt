@@ -58,13 +58,13 @@ class CreateLocalMessageUseCaseTest {
     }
 
     @Test
-    fun `crea CHECK_IN con prioridad P4 y coordenadas validas`() = runBlocking {
+    fun `crea CHECK_IN urgente con prioridad P4 y coordenadas validas`() = runBlocking {
         val repo = MessageRepository(FakeMessageDao())
         val useCase = CreateLocalMessageUseCase(repo, originIdProvider = { "android-erick-01" })
 
         val result = useCase.execute(
             LocalCreationRequest.CheckIn(
-                condition = "Estoy bien",
+                condition = "Necesito ayuda urgente",
                 building = "Biblioteca Central",
                 location = GeoCoordinates(-12.056, -77.084, 5.0)
             ),
@@ -75,7 +75,7 @@ class CreateLocalMessageUseCaseTest {
         val msg = (result as LocalCreationResult.Success).packet.message
         assertEquals(ResiliaMessageType.CHECK_IN, msg.type)
         assertEquals(MessagePriority.P4, msg.priority)
-        assertEquals("Estoy bien", msg.payload["condition"]?.jsonPrimitive?.content)
+        assertEquals("Necesito ayuda urgente", msg.payload["condition"]?.jsonPrimitive?.content)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.resilia.app.ui.sos
 
+import com.resilia.app.ui.theme.SosColors
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,88 +24,83 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal val SosBgDark = Color(0xFF0F161E)
-internal val SosCardDark = Color(0xFF1A232C)
-internal val SosCardSelected = Color(0xFF3A1D24)
-internal val SosBorderDark = Color(0xFF2A3542)
-internal val SosRedPrimary = Color(0xFFE61919)
-internal val SosRedAccent = Color(0xFFFC4E4E)
-internal val SosYellowFocus = Color(0xFFFFD900)
-internal val SosTextWhite = Color(0xFFF4F4F4)
-internal val SosTextGray = Color(0xFFA3ADB6)
-internal val SosGreen = Color(0xFF22C55E)
 
 @Composable
 internal fun SosPanel(content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = SosCardDark),
-        border = BorderStroke(1.dp, SosBorderDark),
+        colors = CardDefaults.cardColors(containerColor = SosColors.Panel),
+        border = BorderStroke(1.dp, SosColors.Border),
         content = content,
     )
 }
 
 @Composable
-fun TarjetaIncidenteItem(
-    modifier: Modifier = Modifier,
+internal fun TarjetaIncidenteItem(
     icono: String,
     titulo: String,
     seleccionado: Boolean,
-    onClick: () -> Unit
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
-    val colorFondo = if (seleccionado) SosCardSelected else SosCardDark
-    val colorBorde = if (seleccionado) SosRedAccent else SosBorderDark
-
+    val colorFondo = if (seleccionado) SosColors.SelectedPanel else SosColors.Panel
+    val colorBorde = if (seleccionado) SosColors.DangerText else SosColors.Border
     Card(
         onClick = onClick,
-        modifier = modifier.height(84.dp),
+        enabled = enabled,
+        modifier = modifier.height(84.dp).semantics { selected = seleccionado },
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = colorFondo),
-        border = BorderStroke(if (seleccionado) 1.8.dp else 1.dp, colorBorde)
+        border = BorderStroke(if (seleccionado) 1.8.dp else 1.dp, colorBorde),
     ) {
-        Box(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+        Box(Modifier.fillMaxSize().padding(12.dp)) {
             if (seleccionado) {
                 Box(
-                    modifier = Modifier.size(20.dp).clip(CircleShape).background(SosRedAccent).align(Alignment.TopEnd),
-                    contentAlignment = Alignment.Center
+                    modifier = Modifier.size(20.dp).clip(CircleShape).background(SosColors.Primary).align(Alignment.TopEnd),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(text = "✓", color = SosTextWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("✓", color = SosColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Row(modifier = Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-                Text(text = icono, fontSize = 20.sp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = titulo, color = SosTextWhite, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+                Text(icono, fontSize = 20.sp)
+                Spacer(Modifier.width(8.dp))
+                Text(titulo, color = SosColors.Text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 }
 
 @Composable
-fun BotonOpcionRapida(
+internal fun BotonOpcionRapida(
     texto: String,
     seleccionado: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit
 ) {
-    val fondo = if (seleccionado) SosRedAccent else SosCardDark
+    val fondo = if (seleccionado) SosColors.Primary else SosColors.Panel
     Card(
         onClick = onClick,
+        enabled = enabled,
         shape = RoundedCornerShape(8.dp),
         colors = CardDefaults.cardColors(containerColor = fondo),
-        border = BorderStroke(1.dp, if (seleccionado) SosRedAccent else SosBorderDark)
+        border = BorderStroke(1.dp, if (seleccionado) SosColors.DangerText else SosColors.Border),
+        modifier = Modifier.semantics { selected = seleccionado },
     ) {
         Text(
             text = texto,
-            color = SosTextWhite,
+            color = if (seleccionado) SosColors.OnPrimary else SosColors.Text,
             fontSize = 13.sp,
             fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
         )
     }
 }
@@ -113,7 +109,7 @@ fun BotonOpcionRapida(
 fun TarjetaTransitoMesh(message: com.resilia.app.data.repository.StoredMessage? = null) {
     SosPanel {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(text = "TRÁNSITO DE RED MESH P2P", color = SosTextGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(text = "TRÁNSITO DE RED MESH P2P", color = SosColors.Secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 NodoRedItem(nombre = "Tú", detalle = "Guardado", activo = message != null)
                 NodoRedItem(nombre = "Mesh P2P", detalle = if ((message?.peerAcknowledgements ?: 0) > 0) "Recibido" else "Pendiente",
@@ -127,13 +123,13 @@ fun TarjetaTransitoMesh(message: com.resilia.app.data.repository.StoredMessage? 
 
 @Composable
 fun NodoRedItem(nombre: String, detalle: String, activo: Boolean) {
-    val color = if (activo) SosGreen else SosTextGray
+    val color = if (activo) SosColors.SuccessText else SosColors.Secondary
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            modifier = Modifier.size(30.dp).clip(CircleShape).background(if (activo) SosGreen else Color(0xFF253240)),
+            modifier = Modifier.size(30.dp).clip(CircleShape).background(if (activo) SosColors.Success else SosColors.MutedPanel),
             contentAlignment = Alignment.Center
         ) {
-            Text(text = if (activo) "●" else "○", color = if (activo) SosBgDark else SosTextGray, fontSize = 14.sp)
+            Text(text = if (activo) "●" else "○", color = if (activo) SosColors.OnSuccess else SosColors.Secondary, fontSize = 14.sp)
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(text = nombre, color = color, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
@@ -145,7 +141,7 @@ fun NodoRedItem(nombre: String, detalle: String, activo: Boolean) {
 fun TarjetaLineaTiempoTrazabilidad(hora: String, message: com.resilia.app.data.repository.StoredMessage? = null) {
     SosPanel {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(text = "TRAZABILIDAD DE ENVÍO", color = SosTextGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(text = "TRAZABILIDAD DE ENVÍO", color = SosColors.Secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             val peer = (message?.peerAcknowledgements ?: 0) > 0
             val node = message?.acknowledgedByNode == true
             val central = message?.acknowledgedByCentral == true
@@ -164,20 +160,20 @@ fun TarjetaLineaTiempoTrazabilidad(hora: String, message: com.resilia.app.data.r
 fun PasoTrazabilidadFila(titulo: String, subtitulo: String, activo: Boolean, textoVerde: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
-            modifier = Modifier.size(20.dp).clip(CircleShape).background(if (activo) SosGreen else Color(0xFF253240)),
+            modifier = Modifier.size(20.dp).clip(CircleShape).background(if (activo) SosColors.Success else SosColors.MutedPanel),
             contentAlignment = Alignment.Center
         ) {
-            if (activo) Text(text = "✓", color = SosBgDark, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            if (activo) Text(text = "✓", color = SosColors.OnSuccess, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column {
             val colorTitulo = when {
-                textoVerde -> SosGreen
-                activo -> SosTextWhite
-                else -> SosTextGray
+                textoVerde -> SosColors.SuccessText
+                activo -> SosColors.Text
+                else -> SosColors.Secondary
             }
             Text(text = titulo, color = colorTitulo, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(text = subtitulo, color = SosTextGray, fontSize = 12.sp)
+            Text(text = subtitulo, color = SosColors.Secondary, fontSize = 12.sp)
         }
     }
 }

@@ -37,6 +37,7 @@ fun MainScreens(
     mobileSettings: MobileSettingsStore? = null,
     incident: (@Composable (onBack: () -> Unit) -> Unit)? = null,
     onOpenIncident: () -> Unit = {},
+    onOpenCheckIn: () -> Unit = {},
     profileEdit: ProfileEditState = ProfileEditState(),
     onSaveProfile: ((ProfileUpdate) -> Unit)? = null,
     onOpenPersonalData: () -> Unit = {},
@@ -47,7 +48,10 @@ fun MainScreens(
     val screenStates = rememberSaveableStateHolder()
     val accountScreen = destination == MainDestination.IDENTIFIER || destination == MainDestination.PERSONAL_DATA
     val connectedActions = actions.copy(
-        onCheckIn = actions.onCheckIn ?: { destination = MainDestination.CHECK_IN },
+        onCheckIn = actions.onCheckIn ?: {
+            onOpenCheckIn()
+            destination = MainDestination.CHECK_IN
+        },
         onOfflineData = actions.onOfflineData ?: { destination = MainDestination.OFFLINE_DATA },
         onReportDanger = actions.onReportDanger ?: incident?.let { {
             onOpenIncident()
@@ -101,9 +105,8 @@ fun MainScreens(
                     MainDestination.PROFILE -> ProfileScreen(user, state.messages.condition, connectedActions,
                         onOpenIdentifier = { destination = MainDestination.IDENTIFIER })
                     MainDestination.CHECK_IN -> CheckInRoute(checkIn, goBack)
-                    MainDestination.OFFLINE_DATA -> OfflineDataRoute(offlineData?.copy(onOpenMessages = {
-                        destination = MainDestination.HOME; homeTab = HomeTab.SENT
-                    }), goBack)
+                    MainDestination.OFFLINE_DATA ->
+                        OfflineDataRoute(offlineData?.copy(onOpenMessage = actions.onMessageDetail), goBack)
                     MainDestination.INCIDENT -> incident?.invoke(goBack)
                     MainDestination.SETTINGS -> mobileSettings?.let { SettingsScreen(it, goBack) }
                     MainDestination.REPORTS -> ReportsScreen(state, goBack, onRetry, actions.onMessageDetail)

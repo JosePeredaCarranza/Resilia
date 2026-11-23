@@ -65,12 +65,12 @@ async def read_batch(request: Request) -> MessageBatch:
     },
 )
 def receive_batch(
-    _: Annotated[User, Depends(node_member)],
+    user: Annotated[User, Depends(node_member)],
     batch: Annotated[MessageBatch, Depends(read_batch)],
     db: Annotated[Session, Depends(get_db)],
 ) -> BatchResult:
     try:
-        return ingest_batch(db, batch, node_id)
+        return ingest_batch(db, batch, node_id, user.id)
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(status_code=503, detail="No se pudo almacenar el lote") from None

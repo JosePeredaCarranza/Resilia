@@ -1,5 +1,6 @@
 package com.resilia.app.ui.sos
 
+import com.resilia.app.ui.theme.SosColors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -30,93 +30,99 @@ import androidx.compose.ui.unit.sp
 fun ConfirmacionSosScreen(
     state: SosUiState,
     onCerrarClick: () -> Unit,
-    onVerDetalleClick: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(SosBgDark)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 28.dp),
+            .background(SosColors.Background)
+            .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(SosGreen.copy(alpha = 0.18f)),
-            contentAlignment = Alignment.Center
+        Column(
+            modifier = Modifier.fillMaxWidth().weight(1f)
+                .verticalScroll(rememberScrollState()).padding(top = 28.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
-                    .background(SosGreen),
+                    .background(SosColors.Success.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "✓",
-                    color = SosBgDark,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(SosColors.Success),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "✓",
+                        color = SosColors.OnSuccess,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
             }
-        }
 
-        Text(
-            text = "Alerta SOS guardada",
-            color = SosTextWhite,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
+            Text(
+                text = "Alerta SOS guardada",
+                color = SosColors.Text,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
 
-        Text(
-            text = "Código de seguimiento: ${state.codigoSeguimiento}",
-            color = SosTextGray,
-            fontSize = 14.sp
-        )
+            Text(
+                text = "Código de seguimiento: ${state.codigoSeguimiento}",
+                color = SosColors.Secondary,
+                fontSize = 14.sp
+            )
 
-        SosPanel {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "DETALLES DEL SOS",
-                    color = SosTextGray,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "🔵  ${state.referencia.ifBlank { "Sin referencia adicional" }}",
-                    color = SosTextWhite,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = "⚠️  ${state.incidenteSeleccionado} | Hay heridos: ${state.hayHeridos}",
-                    color = SosTextGray,
-                    fontSize = 14.sp
-                )
+            SosPanel {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "DETALLES DEL SOS",
+                        color = SosColors.Secondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val estimated = state.position?.reference
+                    estimated?.let { Text(it, color = SosColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+                    if (state.referencia.isNotBlank()) {
+                        Text("Tu referencia · ${state.referencia}", color = SosColors.Text, fontSize = 14.sp)
+                    } else if (estimated == null) {
+                        Text("Sin referencia registrada", color = SosColors.Secondary, fontSize = 14.sp)
+                    }
+                    Text(
+                        text = "⚠️  ${state.incidenteSeleccionado} | Hay heridos: ${state.hayHeridos}",
+                        color = SosColors.Secondary,
+                        fontSize = 14.sp
+                    )
+                }
             }
+
+            TarjetaTransitoMesh(state.selectedMessage)
+
+            TarjetaLineaTiempoTrazabilidad(hora = state.horaEnvio, message = state.selectedMessage)
         }
-
-        TarjetaTransitoMesh(state.selectedMessage)
-
-        TarjetaLineaTiempoTrazabilidad(hora = state.horaEnvio, message = state.selectedMessage)
 
         Button(
             onClick = onCerrarClick,
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(bottom = 16.dp)
                 .height(52.dp),
             shape = RoundedCornerShape(26.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF253240))
+            colors = ButtonDefaults.buttonColors(containerColor = SosColors.MutedPanel)
         ) {
             Text(
-                text = "Cerrar y volver al inicio",
-                color = SosTextWhite,
+                text = "Cerrar",
+                color = SosColors.Text,
                 fontSize = 15.5.sp,
                 fontWeight = FontWeight.SemiBold
             )

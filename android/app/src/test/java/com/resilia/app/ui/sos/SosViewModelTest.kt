@@ -6,17 +6,23 @@ import com.resilia.app.data.local.entity.ReceiptEventEntity
 import com.resilia.app.data.local.model.DeduplicationResult
 import com.resilia.app.data.repository.MessageRepository
 import com.resilia.app.domain.creation.CreateLocalMessageUseCase
+import com.resilia.app.domain.creation.GeoCoordinates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -61,7 +67,7 @@ class SosViewModelTest {
 
     @Test
     fun enviarSosConCamposVaciosPersisteLocalmenteYPasaAConfirmacion() = runTest(dispatcher) {
-        val fakeDao = FakeMessageDao()
+        val fakeDao = FakeMessageDao(observation = flow { awaitCancellation() })
         val repo = MessageRepository(fakeDao)
         val useCase = CreateLocalMessageUseCase(repo, originIdProvider = { "android-test-01" })
         val viewModel = SosViewModel(createLocalMessageUseCase = useCase, messageRepository = repo)
@@ -71,12 +77,78 @@ class SosViewModelTest {
 
         val state = viewModel.state.value
         assertEquals("CONFIRMACION", state.pantallaActual)
-        assertEquals("Sin referencia adicional", state.referencia)
+        assertEquals("", state.referencia)
         assertEquals("Emergencia general", state.incidenteSeleccionado)
         assertEquals("No especificado", state.hayHeridos)
         assertEquals("No especificado", state.cantidadPersonas)
+        assertEquals("No especificado", state.vulnerableSeleccionado)
         assertTrue(state.codigoSeguimiento.isNotBlank())
         assertNotNull(fakeDao.savedEntity)
+        assertEquals(state.codigoSeguimiento, state.selectedMessage?.message?.id)
+    }
+
+    @Test
+    fun unErrorDeGpsNoImpideMostrarElResumenDelSos() = runTest(dispatcher) {
+        val repo = MessageRepository(FakeMessageDao())
+        val useCase = CreateLocalMessageUseCase(repo, originIdProvider = { "android-test-01" })
+        val viewModel = SosViewModel(useCase, repo, findPosition = { error("GPS no disponible") })
+
+        viewModel.enviarSos()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.state.value.isSubmitting)
+        assertEquals("CONFIRMACION", viewModel.state.value.pantallaActual)
+    }
+
+    @Test
+    fun previewAceptaUnaLecturaLentaSinRetrasarElGuardadoDelSos() = runTest(dispatcher) {
+        val repo = MessageRepository(FakeMessageDao())
+        val useCase = CreateLocalMessageUseCase(repo, originIdProvider = { "android-test-01" })
+        val position = SosPosition(GeoCoordinates(-12.05563, -77.08566, 5.0), null)
+        val viewModel = SosViewModel(useCase, repo, findPosition = {
+            delay(3_000)
+            position
+        })
+
+        viewModel.updateLocation(allowed = true)
+        advanceTimeBy(2_600)
+        assertTrue(viewModel.state.value.isFindingPosition)
+        advanceTimeBy(401)
+        assertEquals(position, viewModel.state.value.position)
+
+        viewModel.enviarSos()
+        advanceTimeBy(2_501)
+        assertEquals("CONFIRMACION", viewModel.state.value.pantallaActual)
+        assertFalse(viewModel.state.value.isSubmitting)
+    }
+
+    @Test
+    fun sosConservaLaReferenciaAlVolverYGuardaElLugarConGps() = runTest(dispatcher) {
+        val repo = MessageRepository(FakeMessageDao())
+        val useCase = CreateLocalMessageUseCase(repo, originIdProvider = { "android-test-01" })
+        val coordinates = GeoCoordinates(lat = -12.0557652, lon = -77.0856745, accuracyMeters = 5.0)
+        val place = "Dentro de la Ciudad Universitaria · Biblioteca Central Pedro Zulen"
+        val position = SosPosition(coordinates, place)
+        val viewModel = SosViewModel(useCase, repo, findPosition = { position })
+
+        viewModel.irAFormulario()
+        viewModel.updateReferencia("Segundo piso")
+        viewModel.leaveFlow()
+        viewModel.irAFormulario()
+        assertEquals("Segundo piso", viewModel.state.value.referencia)
+
+        viewModel.updateLocation(allowed = true)
+        advanceUntilIdle()
+        assertEquals(position, viewModel.state.value.position)
+        viewModel.enviarSos()
+        advanceUntilIdle()
+
+        val state = viewModel.state.value
+        val payload = requireNotNull(state.selectedMessage).message.payload
+        assertEquals("CONFIRMACION", state.pantallaActual)
+        assertEquals(coordinates, payload.reportCoordinates())
+        assertEquals("\"$place\"", payload["building"].toString())
+        assertTrue(payload["description"].toString().contains("Ref: Segundo piso"))
     }
 
     @Test
@@ -93,10 +165,10 @@ class SosViewModelTest {
         assertEquals("FORMULARIO", viewModel.state.value.pantallaActual)
     }
 
-    private class FakeMessageDao : MessageDao {
+    private class FakeMessageDao(private val observation: Flow<List<MessageEntity>>? = null) : MessageDao {
         var savedEntity: MessageEntity? = null
 
-        override fun observeAllMessages(): Flow<List<MessageEntity>> = flowOf(listOfNotNull(savedEntity))
+        override fun observeAllMessages(): Flow<List<MessageEntity>> = observation ?: flowOf(listOfNotNull(savedEntity))
         override suspend fun getById(id: String): MessageEntity? = savedEntity?.takeIf { it.id == id }
         override suspend fun insertMessageIfAbsent(message: MessageEntity): Long {
             savedEntity = message

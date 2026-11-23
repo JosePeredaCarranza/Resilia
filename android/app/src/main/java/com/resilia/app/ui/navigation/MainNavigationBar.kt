@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -53,7 +54,7 @@ internal fun MainNavigationBar(
         Column(Modifier.align(Alignment.TopCenter)
             .clickable(enabled = onSos != null, role = Role.Button) { onSos?.invoke() },
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(65.dp).background(colors.Sos, CircleShape), Alignment.Center) {
+            Box(Modifier.testTag("main-sos-circle").size(65.dp).background(colors.Sos, CircleShape), Alignment.Center) {
                 SvgImage(if (accountStyle) R.raw.account_nav_sos else R.raw.nav_sos, Modifier.size(34.dp))
             }
             Spacer(Modifier.height(if (accountStyle) 4.dp else 9.dp))

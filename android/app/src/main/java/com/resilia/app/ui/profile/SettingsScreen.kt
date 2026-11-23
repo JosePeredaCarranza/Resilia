@@ -35,9 +35,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.resilia.app.R
 import com.resilia.app.data.preferences.MobileSettingsStore
-import com.resilia.app.data.preferences.hasLocationPermission
+import com.resilia.app.data.preferences.hasPreciseLocationPermission
+import com.resilia.app.data.preferences.preciseLocationPermissions
 import com.resilia.app.ui.components.AppText
 import com.resilia.app.ui.components.FeatureHeader
 import com.resilia.app.ui.components.SvgImage
@@ -48,13 +51,18 @@ import com.resilia.app.ui.theme.ResiliaColors
 internal fun SettingsScreen(store: MobileSettingsStore, onBack: () -> Unit) {
     val context = LocalContext.current
     val state by store.state.collectAsState()
+    val notifications = remember(context) { context.getSystemService(NotificationManager::class.java) }
+    var notificationsAllowed by remember(notifications) { mutableStateOf(notifications.areNotificationsEnabled()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        notificationsAllowed = notifications.areNotificationsEnabled()
+    }
     var showLanguage by rememberSaveable { mutableStateOf(false) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        store.update { it.copy(alerts = granted) }
+        notificationsAllowed = notifications.areNotificationsEnabled()
         if (!granted) context.openNotificationSettings()
     }
-    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        store.update { it.copy(shareLocation = granted.values.any { value -> value }) }
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        store.update { it.copy(shareLocation = context.hasPreciseLocationPermission()) }
     }
 
     if (showLanguage) AlertDialog(onDismissRequest = { showLanguage = false },
@@ -72,12 +80,15 @@ internal fun SettingsScreen(store: MobileSettingsStore, onBack: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             SettingsSection("Notificaciones") {
+                val alertDescription = if (notificationsAllowed) "Recibe alertas SOS, avisos oficiales y alertas cercanas"
+                    else "Activa el permiso en los ajustes de Android"
                 SettingsToggle(R.raw.settings_alerts, "Notificaciones de emergencia",
-                    "Recibe alertas SOS, avisos oficiales y alertas cercanas", state.alerts) { enabled ->
-                    val manager = context.getSystemService(NotificationManager::class.java)
-                    if (!enabled || manager.areNotificationsEnabled()) store.update { it.copy(alerts = enabled) }
-                    else if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else { store.update { it.copy(alerts = true) }; context.openNotificationSettings() }
+                    alertDescription, state.alerts && notificationsAllowed) { enabled ->
+                    store.update { it.copy(alerts = enabled) }
+                    if (enabled && !notificationsAllowed) {
+                        if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else context.openNotificationSettings()
+                    }
                 }
                 SettingsDivider()
                 SettingsToggle(R.raw.settings_sound, "Sonido de alertas", "Reproducir sonido en emergencias", state.sound) {
@@ -89,11 +100,11 @@ internal fun SettingsScreen(store: MobileSettingsStore, onBack: () -> Unit) {
                 }
             }
             SettingsSection("Ubicación") {
-                SettingsToggle(R.raw.settings_location, "Ubicación",
-                    "Compartir tu ubicación para alertas cercanas y soporte en emergencias", state.shareLocation) { enabled ->
-                    if (!enabled || context.hasLocationPermission()) store.update { it.copy(shareLocation = enabled) }
-                    else locationPermission.launch(arrayOf(
-                        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                SettingsToggle(R.raw.settings_location, "Ubicación precisa",
+                    "Adjunta el GPS a tus envíos. Selecciona «Precisa» en el permiso de Android.",
+                    state.shareLocation && context.hasPreciseLocationPermission()) { enabled ->
+                    if (!enabled || context.hasPreciseLocationPermission()) store.update { it.copy(shareLocation = enabled) }
+                    else locationPermission.launch(preciseLocationPermissions)
                 }
             }
             SettingsSection("Apariencia") {

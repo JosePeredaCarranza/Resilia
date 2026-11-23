@@ -30,6 +30,7 @@ import com.resilia.app.data.auth.AuthUser
 import com.resilia.app.data.auth.ProfileUpdate
 import com.resilia.app.ui.components.AppText
 import com.resilia.app.ui.components.SvgImage
+import com.resilia.app.ui.components.rememberFormKeyboard
 import com.resilia.app.ui.login.ProfileEditState
 import com.resilia.app.ui.theme.LocalResiliaDark
 import com.resilia.app.ui.theme.ResiliaColors
@@ -42,6 +43,7 @@ internal fun PersonalDataScreen(
     onSave: ((ProfileUpdate) -> Unit)?,
     onBack: () -> Unit,
 ) {
+    val keyboard = rememberFormKeyboard()
     var editedName by rememberSaveable(user.id) { mutableStateOf<String?>(null) }
     var editedPhone by rememberSaveable(user.id) { mutableStateOf<String?>(null) }
     val name = editedName ?: user.profileName
@@ -53,16 +55,17 @@ internal fun PersonalDataScreen(
         if (editedPhone?.trim() == user.phone.orEmpty()) editedPhone = null
     }
 
-    AccountScreen("Mis datos", "PERFIL · INFORMACIÓN", "Consulta y edita la información básica de tu perfil.", onBack) {
+    AccountScreen("Mis datos", "PERFIL · INFORMACIÓN", "Consulta y edita la información básica de tu perfil.",
+        onBack, modifier = keyboard.outsideTaps()) {
         AccountHero(user.profileName, condition)
         AppText("Información personal", 13f, modifier = Modifier.padding(top = 8.dp),
             color = ResiliaColors.Secondary, weight = FontWeight.Bold)
         Column(Modifier.fillMaxWidth().accountPanel().padding(start = 16.dp, end = 16.dp, top = 17.dp, bottom = 23.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             AccountField("Nombre para mostrar", name, { if (it.length <= 150) editedName = it },
-                "El nombre que aparece en tu perfil.", R.raw.account_name, !edit.isSaving)
+                "El nombre que aparece en tu perfil.", R.raw.account_name, !edit.isSaving, modifier = keyboard.field())
             AccountField("Número de teléfono", phone, { if (it.length <= 24) editedPhone = it },
-                "Puedes dejar este campo vacío.", R.raw.account_phone, !edit.isSaving, optional = true,
+                "Puedes dejar este campo vacío.", R.raw.account_phone, !edit.isSaving, modifier = keyboard.field(), optional = true,
                 placeholder = "Agregar número de teléfono")
             Box(Modifier.fillMaxWidth().height(1.dp).background(accountOutline))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -72,7 +75,10 @@ internal fun PersonalDataScreen(
             }
         }
         AccountButton(if (edit.isSaving) "Guardando…" else "Guardar cambios",
-            { onSave?.invoke(update) }, Modifier.fillMaxWidth(),
+            {
+                keyboard.dismiss()
+                onSave?.invoke(update)
+            }, Modifier.fillMaxWidth(),
             enabled = onSave != null && changed && update.displayName.isNotBlank() && !edit.isSaving)
         edit.message?.let { message ->
             AppText(message, 12f, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -107,6 +113,7 @@ private fun AccountField(
     hint: String,
     @RawRes icon: Int,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
     optional: Boolean = false,
     placeholder: String? = null,
 ) {
@@ -119,7 +126,7 @@ private fun AccountField(
         }
         BasicTextField(
             value, onChange,
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+            modifier = modifier.fillMaxWidth().semantics { contentDescription = label },
             singleLine = true, enabled = enabled,
             textStyle = TextStyle(color = ResiliaColors.BrandText, fontSize = 13.sp),
             cursorBrush = SolidColor(accountHighlight),

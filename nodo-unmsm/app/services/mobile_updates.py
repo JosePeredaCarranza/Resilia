@@ -12,13 +12,15 @@ from ..models import MessageReception, MobileSyncCounter, MobileSyncUpdate, Rece
 def publish_notice(db: Session, message_id: str) -> None:
     if db.scalar(select(MobileSyncUpdate.sequence).where(MobileSyncUpdate.message_id == message_id)) is not None:
         return
-    # El contador queda bloqueado hasta el commit de la recepción: nunca se publica
-    # una secuencia mayor antes de que termine una recepción con secuencia menor.
-    sequence = db.scalar(insert_for(db, MobileSyncCounter).values(id=1, value=1).on_conflict_do_update(
-        index_elements=[MobileSyncCounter.id], set_={"value": MobileSyncCounter.value + 1},
-    ).returning(MobileSyncCounter.value))
-    db.execute(insert_for(db, MobileSyncUpdate).values(sequence=sequence, message_id=message_id)
+    db.execute(insert_for(db, MobileSyncUpdate).values(sequence=next_mobile_sequence(db), message_id=message_id)
         .on_conflict_do_nothing(index_elements=[MobileSyncUpdate.message_id]))
+
+
+def next_mobile_sequence(db: Session) -> int:
+    # El bloqueo del contador mantiene el orden de confirmación de las publicaciones.
+    return db.execute(insert_for(db, MobileSyncCounter).values(id=1, value=1).on_conflict_do_update(
+        index_elements=[MobileSyncCounter.id], set_={"value": MobileSyncCounter.value + 1},
+    ).returning(MobileSyncCounter.value)).scalar_one()
 
 
 def backfill_mobile_updates(db: Session) -> None:
@@ -51,18 +53,24 @@ def cursor_position(token: str | None, user_id: str) -> int:
 
 
 def updates_page(db: Session, after: int, limit: int, user_id: str, now: str) -> dict:
-    maximum = db.scalar(select(func.max(MobileSyncUpdate.sequence))) or 0
-    if after > maximum:
-        raise ValueError("Cursor posterior a los datos disponibles; reiniciar la descarga sin cursor")
-    rows = db.execute(select(MobileSyncUpdate.sequence, ReceivedMessage)
+    if after > 0:
+        maximum = db.scalar(select(func.max(MobileSyncUpdate.sequence))) or 0
+        if after > maximum:
+            raise ValueError("Cursor posterior a los datos disponibles; reiniciar la descarga sin cursor")
+    minimum_hops = (
+        select(func.min(MessageReception.hop_count))
+        .where(MessageReception.message_id == MobileSyncUpdate.message_id)
+        .correlate(MobileSyncUpdate)
+        .scalar_subquery()
+    )
+    rows = db.execute(select(MobileSyncUpdate.sequence, ReceivedMessage, minimum_hops)
         .join(ReceivedMessage, ReceivedMessage.id == MobileSyncUpdate.message_id)
         .where(MobileSyncUpdate.sequence > after).order_by(MobileSyncUpdate.sequence).limit(limit + 1)).all()
     page = rows[:limit]
     items = []
-    for sequence, stored in page:
+    for _, stored, hops in page:
         if stored.message["expires_at"] <= now:
             continue
-        hops = db.scalar(select(func.min(MessageReception.hop_count)).where(MessageReception.message_id == stored.id))
         if hops is not None:
             items.append({"message": stored.message, "transit": {"hop_count": hops}})
     position = page[-1][0] if page else after

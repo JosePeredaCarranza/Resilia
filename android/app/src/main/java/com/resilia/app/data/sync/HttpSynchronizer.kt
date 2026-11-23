@@ -41,6 +41,7 @@ class HttpSynchronizer(
     private val mutex = Mutex()
     private val dao = database.integrationDao()
     private val validator = PacketValidator(clock)
+    private val sentHistory = SentHistorySync(database, messages, api, clock)
 
     suspend fun synchronize(force: Boolean = false): Result<Instant> = mutex.withLock {
         try {
@@ -50,6 +51,7 @@ class HttpSynchronizer(
             val stream = stream(owner)
             if (force) dao.retryTransientNow(destination)
             upload(token)
+            sentHistory.download(token, owner, "$stream|sent")
             refreshReceipts(token, owner, stream)
             if (preferences.isResourceEnabled(OfflineResourceKind.NOTICES)) download(token, stream)
             currentCoroutineContext().ensureActive()

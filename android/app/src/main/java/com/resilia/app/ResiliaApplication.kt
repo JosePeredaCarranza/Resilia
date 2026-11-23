@@ -10,8 +10,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import com.resilia.app.data.local.ResiliaDatabase
 import com.resilia.app.data.local.ReportPhotos
+import com.resilia.app.data.local.CampusLocationCatalog
 import com.resilia.app.data.network.NetworkMonitor
 import com.resilia.app.data.repository.MessageRepository
 import com.resilia.app.p2p.transport.GoogleNearbyTransportManager
@@ -25,6 +27,7 @@ import com.resilia.app.data.preferences.ReportLocation
 import com.resilia.app.data.preferences.EmergencyNotifications
 import com.resilia.app.data.sync.*
 import com.resilia.app.domain.creation.CreateLocalMessageUseCase
+import com.resilia.app.ui.sos.SosPosition
 import com.resilia.app.domain.trust.*
 import com.resilia.app.p2p.*
 import java.io.File
@@ -48,6 +51,12 @@ class ResiliaApplication : Application() {
     val network by lazy { NetworkMonitor(this) }
     val preferences by lazy { OfflinePreferencesRepository(this) }
     val mobileSettings by lazy { MobileSettingsStore(this) }
+    private val reportLocation by lazy { ReportLocation(this, mobileSettings) }
+    private val campusCatalog by lazy {
+        assets.open("resilia-catalogo-unmsm-2km.geojson").bufferedReader().use {
+            CampusLocationCatalog(it.readText())
+        }
+    }
     val reportPhotos by lazy { ReportPhotos(this) }
     val senderId by lazy { InstallationIdentity.read(this) }
     val trust by lazy { MobileTrustVerifier(FileTrustedKeyStore(File(noBackupFilesDir, "trusted-keys.json"))) }
@@ -59,7 +68,13 @@ class ResiliaApplication : Application() {
     } }
     val creation by lazy {
         CreateLocalMessageUseCase(messages, { sessions.current.value?.user?.id.orEmpty() },
-            locationProvider = ReportLocation(this, mobileSettings)::read)
+            locationProvider = { reportLocation.read() })
+    }
+
+    suspend fun findSosPosition(waitMillis: Long): SosPosition? {
+        val fix = reportLocation.read(waitMillis) ?: return null
+        val reference = withContext(Dispatchers.IO) { runCatching { campusCatalog.findReference(fix) }.getOrNull() }
+        return SosPosition(fix, reference)
     }
     val synchronizer by lazy {
         HttpSynchronizer(database, messages, sessions, NodeSyncApi(BuildConfig.AUTH_BASE_URL), trust,

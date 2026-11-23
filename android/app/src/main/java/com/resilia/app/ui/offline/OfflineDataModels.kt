@@ -1,5 +1,6 @@
 package com.resilia.app.ui.offline
 
+import com.resilia.app.ui.home.HomeMessage
 import java.time.Instant
 
 enum class OfflineResourceKind { NOTICES, EMERGENCY, P2P_MESSAGES }
@@ -22,6 +23,7 @@ data class OfflineDataUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val feedbackMessage: String? = null,
+    val p2pMessages: List<HomeMessage> = emptyList(),
 ) {
     val usedFraction: Float
         get() = if (allocatedBytes > 0) {
@@ -33,6 +35,6 @@ data class OfflineDataBinding(
     val state: OfflineDataUiState,
     val onResourceEnabledChange: (OfflineResourceKind, Boolean) -> Unit,
     val onSynchronize: () -> Unit,
-    val onOpenMessages: () -> Unit,
+    val onOpenMessage: ((String) -> Unit)? = null,
 )
 

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import com.resilia.app.R
+import com.resilia.app.ui.components.FormKeyboard
 import com.resilia.app.ui.components.SvgImage
 import com.resilia.app.ui.theme.ResiliaColors
 
@@ -46,6 +47,7 @@ internal fun LoginForm(
     onPasswordChange: (String) -> Unit,
     onPasswordVisibilityChange: () -> Unit,
     onLogin: () -> Unit,
+    keyboard: FormKeyboard,
 ) {
     val passwordFocus = remember { FocusRequester() }
 
@@ -55,7 +57,7 @@ internal fun LoginForm(
         placeholder = "Correo institucional o usuario",
         icon = R.raw.login_user,
         layout = layout,
-        modifier = layout.at(43f, 616f, 326f, 43f),
+        modifier = layout.at(43f, 616f, 326f, 43f).then(keyboard.field()),
         imeAction = ImeAction.Next,
         keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }),
     )
@@ -65,19 +67,15 @@ internal fun LoginForm(
         placeholder = "Contraseña",
         icon = R.raw.login_lock,
         layout = layout,
-        modifier = layout.at(43f, 667f, 326f, 43f).focusRequester(passwordFocus),
+        modifier = layout.at(43f, 667f, 326f, 43f).then(keyboard.field()).focusRequester(passwordFocus),
         imeAction = ImeAction.Done,
         keyboardActions = KeyboardActions(onDone = { onLogin() }),
         isPassword = true,
         passwordVisible = state.passwordVisible,
         onPasswordVisibilityChange = onPasswordVisibilityChange,
     )
-    LoginText(
-        "¿Olvidaste tu contraseña?", 12f, FontWeight.Normal, ResiliaColors.Accent, layout,
-        layout.at(230f, 710f, 139f, 29f),
-    )
     Box(
-        layout.at(43f, 740f, 326f, 43f)
+        layout.at(43f, 725f, 326f, 48f)
             .clip(RoundedCornerShape(layout.dp(20f)))
             .background(ResiliaColors.Accent)
             .clickable(enabled = !state.isLoading, onClick = onLogin),

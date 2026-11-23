@@ -63,10 +63,7 @@ class RoomMessageStore(
             .sortedWith(compareBy({ it.priorityRank }, { it.createdAt }, { it.id })).map(MessageMapper::toPacket)
 
     override suspend fun markPendingPeerAck(messageId: String, peerSenderId: String) = database.withTransaction {
-        val acknowledged = database.messageDao().getReceiptEventsForMessage(messageId).any {
-            it.ackScope == AckScope.ACK_PEER.name && it.receiverId == peerSenderId
-        }
-        if (!acknowledged) dao.insertPending(PendingPeerDelivery(messageId, peerSenderId))
+        if (!dao.hasPeerAck(messageId, peerSenderId)) dao.insertPending(PendingPeerDelivery(messageId, peerSenderId))
         Unit
     }
 

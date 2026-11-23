@@ -2,6 +2,7 @@ package com.resilia.app.data.repository
 
 import com.resilia.app.core.protocol.model.ResiliaPacket
 import com.resilia.app.data.local.dao.MessageDao
+import com.resilia.app.data.local.entity.MessageEntity
 import com.resilia.app.data.local.entity.MessageMapper
 import com.resilia.app.data.local.entity.ReceiptEventEntity
 import com.resilia.app.data.local.model.AckScope
@@ -15,20 +16,21 @@ class MessageRepository(
 ) {
 
     fun observeStoredMessages(): Flow<List<StoredMessage>> =
-        messageDao.observeAllMessages().map { entities ->
-            entities.map { entity ->
-                StoredMessage(
-                    message = MessageMapper.toPacket(entity).message,
-                    isLocalOrigin = entity.receivedFrom == null,
-                    status = LocalMessageStatus.valueOf(entity.localStatus),
-                    hopCount = entity.minHopCount,
-                    peerAcknowledgements = entity.ackPeerCount,
-                    acknowledgedByNode = entity.ackNode,
-                    acknowledgedByCentral = entity.ackCentral,
-                    verificationStatus = entity.verificationStatus,
-                )
-            }
-        }
+        messageDao.observeAllMessages().map { entities -> entities.map { it.toStoredMessage() } }
+
+    suspend fun getStoredMessage(id: String): StoredMessage? =
+        messageDao.getById(id)?.toStoredMessage()
+
+    private fun MessageEntity.toStoredMessage() = StoredMessage(
+        message = MessageMapper.toPacket(this).message,
+        isLocalOrigin = receivedFrom == null,
+        status = LocalMessageStatus.valueOf(localStatus),
+        hopCount = minHopCount,
+        peerAcknowledgements = ackPeerCount,
+        acknowledgedByNode = ackNode,
+        acknowledgedByCentral = ackCentral,
+        verificationStatus = verificationStatus,
+    )
 
     suspend fun storeLocalMessage(
         packet: ResiliaPacket,

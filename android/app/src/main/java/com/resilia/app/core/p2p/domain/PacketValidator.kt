@@ -29,6 +29,7 @@ class PacketValidator(
     fun validate(
         packet: ResiliaPacket,
         receivingPeer: Boolean = true,
+        allowExpired: Boolean = false,
     ): ProtocolRejectionReason? {
 
         val message = packet.message
@@ -67,7 +68,7 @@ class PacketValidator(
             return ProtocolRejectionReason.INVALID_FORMAT
         }
 
-        if (!expires.isAfter(clock.instant())) {
+        if (!allowExpired && !expires.isAfter(clock.instant())) {
             return ProtocolRejectionReason.EXPIRED
         }
 

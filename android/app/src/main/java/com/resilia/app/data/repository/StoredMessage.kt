@@ -12,4 +12,7 @@ data class StoredMessage(
     val acknowledgedByNode: Boolean,
     val acknowledgedByCentral: Boolean,
     val verificationStatus: String = "UNVERIFIED",
-)
+) {
+    internal fun isVisibleTo(accountId: String?): Boolean =
+        !isLocalOrigin || message.originId == accountId
+}
