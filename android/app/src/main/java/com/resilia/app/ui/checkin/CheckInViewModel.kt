@@ -1,7 +1,6 @@
 package com.resilia.app.ui.checkin
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.resilia.app.domain.creation.CreateLocalMessageUseCase
 import com.resilia.app.domain.creation.GeoCoordinates
@@ -47,22 +46,10 @@ class CheckInViewModel(
                         )
                     }
                 }
-                is LocalCreationResult.ValidationError -> {
-                    _state.update { it.copy(isSubmitting = false, errorMessage = result.reason) }
-                }
-                is LocalCreationResult.StorageError -> {
+                is LocalCreationResult.Failure -> {
                     _state.update { it.copy(isSubmitting = false, errorMessage = result.reason) }
                 }
             }
-        }
-    }
-
-    class Factory(
-        private val createLocalMessageUseCase: CreateLocalMessageUseCase
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return CheckInViewModel(createLocalMessageUseCase) as T
         }
     }
 }

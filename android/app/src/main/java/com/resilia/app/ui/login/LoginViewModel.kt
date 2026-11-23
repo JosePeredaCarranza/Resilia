@@ -1,7 +1,6 @@
 package com.resilia.app.ui.login
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.resilia.app.data.auth.InvalidLoginResponseException
 import com.resilia.app.data.auth.LoginHttpException
@@ -159,11 +158,5 @@ class LoginViewModel(
             }
             if (session?.access_token == active.access_token) _profileEdit.value = result
         }
-    }
-
-    class Factory(private val sessions: SessionRepository) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            LoginViewModel(sessions) as T
     }
 }

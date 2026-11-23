@@ -3,23 +3,21 @@ import json
 import re
 
 from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert as postgres_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from ..database import insert_for
 from ..models import MessageReception, MobileSyncCounter, MobileSyncUpdate, ReceivedMessage
 
 
 def publish_notice(db: Session, message_id: str) -> None:
     if db.scalar(select(MobileSyncUpdate.sequence).where(MobileSyncUpdate.message_id == message_id)) is not None:
         return
-    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
     # El contador queda bloqueado hasta el commit de la recepción: nunca se publica
     # una secuencia mayor antes de que termine una recepción con secuencia menor.
-    sequence = db.scalar(insert(MobileSyncCounter).values(id=1, value=1).on_conflict_do_update(
+    sequence = db.scalar(insert_for(db, MobileSyncCounter).values(id=1, value=1).on_conflict_do_update(
         index_elements=[MobileSyncCounter.id], set_={"value": MobileSyncCounter.value + 1},
     ).returning(MobileSyncCounter.value))
-    db.execute(insert(MobileSyncUpdate).values(sequence=sequence, message_id=message_id)
+    db.execute(insert_for(db, MobileSyncUpdate).values(sequence=sequence, message_id=message_id)
         .on_conflict_do_nothing(index_elements=[MobileSyncUpdate.message_id]))
 
 

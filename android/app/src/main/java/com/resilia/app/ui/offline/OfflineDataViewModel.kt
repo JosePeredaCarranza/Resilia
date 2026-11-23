@@ -1,7 +1,6 @@
 package com.resilia.app.ui.offline
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.resilia.app.core.protocol.model.ResiliaMessageType
 import com.resilia.app.data.local.model.LocalMessageStatus
@@ -164,18 +163,6 @@ class OfflineDataViewModel(
             resources = resources,
             isLoading = false
         )
-    }
-
-    class Factory(
-        private val messageRepository: MessageRepository,
-        private val preferencesStore: OfflinePreferencesStore,
-        private val onRequestManualSync: (suspend () -> Result<Instant>)? = null,
-        private val lastSync: Flow<Instant?> = flowOf(null),
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return OfflineDataViewModel(messageRepository, preferencesStore, onRequestManualSync, lastSync = lastSync) as T
-        }
     }
 
     companion object {

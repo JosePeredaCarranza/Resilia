@@ -1,5 +1,7 @@
 from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .core.config import database_url
 from .migrations import add_user_profile_fields, remove_session_expiry
@@ -19,6 +21,11 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 class Base(DeclarativeBase):
     pass
+
+
+def insert_for(db: Session, model: type[Base]):
+    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
+    return insert(model)
 
 
 def initialize_database() -> None:

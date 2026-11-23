@@ -6,8 +6,11 @@ import com.resilia.app.core.p2p.model.InventoryItem
 import com.resilia.app.core.p2p.model.SignatureVerification
 import com.resilia.app.core.p2p.port.MessageStore
 import com.resilia.app.core.p2p.port.StoreAcceptanceResult
+import com.resilia.app.core.protocol.model.MessagePriority
+import com.resilia.app.core.protocol.model.ResiliaMessageType
 import com.resilia.app.core.protocol.model.ResiliaPacket
 import com.resilia.app.data.local.ResiliaDatabase
+import com.resilia.app.data.local.entity.MessageEntity
 import com.resilia.app.data.local.entity.MessageMapper
 import com.resilia.app.data.local.entity.PendingPeerDelivery
 import com.resilia.app.data.local.model.AckScope
@@ -22,7 +25,7 @@ class RoomMessageStore(
     private val database: ResiliaDatabase,
     private val messages: MessageRepository,
     private val clock: Clock = Clock.systemUTC(),
-    private val mayRelay: (com.resilia.app.core.protocol.model.ResiliaMessageType) -> Boolean = { true },
+    private val mayRelay: (ResiliaMessageType) -> Boolean = { true },
 ) : MessageStore {
     private val dao = database.integrationDao()
     private val receipts = ReceiptProcessor(database, messages)
@@ -50,17 +53,13 @@ class RoomMessageStore(
         }
     }
 
-    override suspend fun getInventory(): List<InventoryItem> = dao.allMessages().filter {
-        it.verificationStatus != SignatureVerification.INVALID_SIGNATURE.name &&
-            (it.receivedFrom == null || mayRelay(com.resilia.app.core.protocol.model.ResiliaMessageType.valueOf(it.type)))
-    }.map {
-        InventoryItem(it.id, it.contentHash, com.resilia.app.core.protocol.model.MessagePriority.valueOf(it.priority))
+    override suspend fun getInventory(): List<InventoryItem> = dao.allMessages().filter(::isRelayable).map {
+        InventoryItem(it.id, it.contentHash, MessagePriority.valueOf(it.priority))
     }
 
     override suspend fun getPackets(messageIds: Collection<String>): List<ResiliaPacket> =
         messageIds.chunked(900).flatMap { database.messageDao().getMessagesByIdsOrdered(it) }
-            .filter { it.verificationStatus != SignatureVerification.INVALID_SIGNATURE.name &&
-                (it.receivedFrom == null || mayRelay(com.resilia.app.core.protocol.model.ResiliaMessageType.valueOf(it.type))) }
+            .filter(::isRelayable)
             .sortedWith(compareBy({ it.priorityRank }, { it.createdAt }, { it.id })).map(MessageMapper::toPacket)
 
     override suspend fun markPendingPeerAck(messageId: String, peerSenderId: String) = database.withTransaction {
@@ -84,6 +83,10 @@ class RoomMessageStore(
     override suspend fun clearPendingPeerAck(messageId: String, peerSenderId: String) {
         dao.removePending(messageId, peerSenderId)
     }
+
+    private fun isRelayable(message: MessageEntity): Boolean =
+        message.verificationStatus != SignatureVerification.INVALID_SIGNATURE.name &&
+            (message.receivedFrom == null || mayRelay(ResiliaMessageType.valueOf(message.type)))
 
     private fun now(): String = clock.instant().truncatedTo(ChronoUnit.SECONDS).toString()
 }

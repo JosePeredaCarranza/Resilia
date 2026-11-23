@@ -1,14 +1,12 @@
 // src/types/resilia.ts
 
-export type MessageType = 
-  | 'SOS' 
-  | 'INCIDENT' 
-  | 'NOTICE' 
-  | 'REPORT_CONFIRMATION' 
-  | 'DELIVERY_RECEIPT' 
-  | 'CHECK_IN';
+export const MESSAGE_TYPES = [
+  'SOS', 'INCIDENT', 'NOTICE', 'REPORT_CONFIRMATION', 'DELIVERY_RECEIPT', 'CHECK_IN',
+] as const;
+export type MessageType = (typeof MESSAGE_TYPES)[number];
 
-export type Priority = 'P1' | 'P2' | 'P3' | 'P4' | 'P5';
+export const MESSAGE_PRIORITIES = ['P1', 'P2', 'P3', 'P4', 'P5'] as const;
+export type Priority = (typeof MESSAGE_PRIORITIES)[number];
 
 export type AttentionStatus = 'NEW' | 'IN_REVIEW' | 'ASSIGNED' | 'RESOLVED';
 

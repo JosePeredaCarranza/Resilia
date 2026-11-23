@@ -1,6 +1,5 @@
 package com.resilia.app.ui.sos
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +29,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,45 +45,6 @@ import androidx.compose.ui.unit.sp
 import com.resilia.app.ui.components.FeatureHeader
 import androidx.compose.runtime.CompositionLocalProvider
 import com.resilia.app.ui.theme.LocalResiliaDark
-import java.io.File
-
-@Composable
-fun SosFlowScreen(
-    viewModel: SosViewModel,
-    onSalirAlInicio: () -> Unit = {},
-    reportPhoto: (String) -> File? = { null },
-) {
-    val state by viewModel.state.collectAsState()
-    val cerrarFlujo = {
-        viewModel.irAFormulario()
-        onSalirAlInicio()
-    }
-    BackHandler(onBack = cerrarFlujo)
-
-    when (state.pantallaActual) {
-        "FORMULARIO" -> PedirSosScreen(
-            state = state,
-            onReferenciaChange = viewModel::updateReferencia,
-            onIncidenteClick = viewModel::selectIncidente,
-            onHeridosClick = viewModel::selectHeridos,
-            onCantidadClick = viewModel::selectCantidadPersonas,
-            onVulnerableClick = viewModel::selectVulnerable,
-            onEnviarSosClick = viewModel::enviarSos,
-            onVolverClick = cerrarFlujo
-        )
-        "CONFIRMACION" -> Box(Modifier.fillMaxSize().background(SosBgDark).statusBarsPadding().navigationBarsPadding()) {
-            ConfirmacionSosScreen(state, cerrarFlujo, viewModel::irATrazabilidad)
-        }
-        "TRAZABILIDAD" -> DetalleTrazabilidadScreen(
-            state = state,
-            onVolverClick = cerrarFlujo,
-            photo = state.selectedMessage?.takeIf { it.isLocalOrigin }?.message?.id?.let(reportPhoto),
-        )
-        "ACERCA_DE" -> Box(Modifier.fillMaxSize().background(SosBgDark).statusBarsPadding().navigationBarsPadding()) {
-            AcercaDeScreen(onVolverClick = cerrarFlujo)
-        }
-    }
-}
 
 @Composable
 fun PedirSosScreen(

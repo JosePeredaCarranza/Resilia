@@ -1,9 +1,8 @@
 from typing import Literal
 
-from sqlalchemy.dialects.postgresql import insert as postgres_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from ..database import insert_for
 from ..models import ReceivedMessage
 from ..services.message_validation import ValidPacket
 
@@ -11,10 +10,9 @@ from ..services.message_validation import ValidPacket
 def store_message(
     db: Session, packet: ValidPacket,
 ) -> Literal["ACCEPTED", "ALREADY_PRESENT", "ID_CONFLICT"]:
-    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
     message_id = packet.message["id"]
     statement = (
-        insert(ReceivedMessage)
+        insert_for(db, ReceivedMessage)
         .values(
             id=message_id,
             message=packet.message,

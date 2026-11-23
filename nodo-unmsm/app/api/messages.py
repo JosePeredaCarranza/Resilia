@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..auth import require_roles
+from ..core.json_objects import unique_object
 from ..database import get_db
 from ..models import User
 from ..schemas.messages import MAX_BATCH_BYTES, BatchResult, MessageBatch
@@ -17,15 +18,6 @@ from ..services.ingest import ingest_batch
 router = APIRouter(prefix="/v1/messages", tags=["mensajes"])
 node_id = os.getenv("RESILIA_NODE_ID", "resilia-unmsm-01")
 node_member = require_roles("UNIVERSITY_USER", "BRIGADIST", "OPERATOR", "ADMIN")
-
-
-def unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("Clave JSON repetida")
-        result[key] = value
-    return result
 
 
 def reject_non_json_number(value):

@@ -1,9 +1,10 @@
+import { MESSAGE_TYPES, MESSAGE_PRIORITIES } from '../../types/resilia.ts';
 import { invalidResponse } from '../http/errors.ts';
 import { isCount, isRecord, isText, isUtc, isUuid } from '../http/validation.ts';
 import type { Page, ReceptionItem, ReportItem, ReportMessage, ReportSummary } from './models.ts';
 
-const TYPES = ['SOS', 'INCIDENT', 'NOTICE', 'REPORT_CONFIRMATION', 'DELIVERY_RECEIPT', 'CHECK_IN'];
-const PRIORITIES = ['P1', 'P2', 'P3', 'P4', 'P5'];
+const TYPES: readonly string[] = MESSAGE_TYPES;
+const PRIORITIES: readonly string[] = MESSAGE_PRIORITIES;
 
 function parseMessage(value: unknown): ReportMessage {
   if (!isRecord(value) || value.protocol_version !== 1 || !isUuid(value.id) || !isText(value.origin_id)
@@ -39,7 +40,7 @@ export function parsePage<T>(value: unknown, parseItem: (item: unknown) => T): P
   return { items: value.items.map(parseItem), next_cursor: value.next_cursor };
 }
 
-function counts(value: unknown, keys: string[] = []): Record<string, number> {
+function counts(value: unknown, keys: readonly string[] = []): Record<string, number> {
   if (!isRecord(value) || !Object.values(value).every(isCount) || !keys.every(key => isCount(value[key]))) invalidResponse();
   return value as Record<string, number>;
 }

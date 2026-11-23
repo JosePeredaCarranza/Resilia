@@ -1,7 +1,6 @@
 package com.resilia.app.ui.sos
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.resilia.app.core.protocol.model.ResiliaMessageType
 import com.resilia.app.data.repository.MessageRepository
@@ -58,19 +57,7 @@ class SosViewModel(
     }
 
     fun selectIncidente(incidente: String) {
-        _state.update { actual ->
-            val listaActual = if (actual.incidenteSeleccionado.isBlank()) {
-                emptyList()
-            } else {
-                actual.incidenteSeleccionado.split(", ")
-            }
-            val nuevaLista = if (incidente in listaActual) {
-                listaActual - incidente
-            } else {
-                listaActual + incidente
-            }
-            actual.copy(incidenteSeleccionado = nuevaLista.joinToString(", "), errorMessage = null)
-        }
+        _state.update { it.copy(incidenteSeleccionado = toggleChoice(it.incidenteSeleccionado, incidente), errorMessage = null) }
     }
 
     fun selectHeridos(valor: String) {
@@ -88,19 +75,13 @@ class SosViewModel(
     }
 
     fun selectVulnerable(vulnerable: String) {
-        _state.update { actual ->
-            val listaActual = if (actual.vulnerableSeleccionado.isBlank()) {
-                emptyList()
-            } else {
-                actual.vulnerableSeleccionado.split(", ")
-            }
-            val nuevaLista = if (vulnerable in listaActual) {
-                listaActual - vulnerable
-            } else {
-                listaActual + vulnerable
-            }
-            actual.copy(vulnerableSeleccionado = nuevaLista.joinToString(", "), errorMessage = null)
-        }
+        _state.update { it.copy(vulnerableSeleccionado = toggleChoice(it.vulnerableSeleccionado, vulnerable), errorMessage = null) }
+    }
+
+    private fun toggleChoice(current: String, option: String): String {
+        val choices = if (current.isBlank()) emptyList() else current.split(", ")
+        val updated = if (option in choices) choices - option else choices + option
+        return updated.joinToString(", ")
     }
 
     fun enviarSos() {
@@ -160,10 +141,7 @@ class SosViewModel(
                         )
                     }
                 }
-                is LocalCreationResult.ValidationError -> {
-                    _state.update { it.copy(isSubmitting = false, errorMessage = result.reason) }
-                }
-                is LocalCreationResult.StorageError -> {
+                is LocalCreationResult.Failure -> {
                     _state.update { it.copy(isSubmitting = false, errorMessage = result.reason) }
                 }
             }
@@ -196,15 +174,5 @@ class SosViewModel(
 
     fun irAAcercaDe() {
         _state.update { it.copy(pantallaActual = "ACERCA_DE") }
-    }
-
-    class Factory(
-        private val createLocalMessageUseCase: CreateLocalMessageUseCase? = null,
-        private val messageRepository: MessageRepository? = null
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SosViewModel(createLocalMessageUseCase, messageRepository) as T
-        }
     }
 }

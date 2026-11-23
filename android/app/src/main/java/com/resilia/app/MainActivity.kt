@@ -26,6 +26,7 @@ import com.resilia.app.ui.login.LoginScreen
 import com.resilia.app.ui.login.LoginViewModel
 import com.resilia.app.ui.navigation.MainActions
 import com.resilia.app.ui.navigation.MainScreens
+import com.resilia.app.ui.navigation.mainViewModelFactory
 import com.resilia.app.ui.sos.SosFlowScreen
 import com.resilia.app.ui.sos.SosViewModel
 import com.resilia.app.ui.theme.RESILIATheme
@@ -37,37 +38,19 @@ import com.resilia.app.ui.offline.OfflineDataViewModel
 import com.resilia.app.ui.offline.OfflineDataBinding
 import com.resilia.app.p2p.MeshService
 import com.resilia.app.p2p.transport.NearbyPermissionsHelper
-import java.time.Instant
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.flowOf
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as ResiliaApplication
     private val meshPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (app.sessions.current.value != null) MeshService.start(this)
     }
-    private val loginViewModel: LoginViewModel by viewModels {
-        LoginViewModel.Factory((application as ResiliaApplication).sessions)
-    }
-    private val homeViewModel: HomeViewModel by viewModels {
-        HomeViewModel.Factory(application as ResiliaApplication)
-    }
-    private val sosViewModel: SosViewModel by viewModels {
-        SosViewModel.Factory(app.creation, app.messages)
-    }
-    private val checkInViewModel: CheckInViewModel by viewModels { CheckInViewModel.Factory(app.creation) }
-    private val incidentViewModel: IncidentViewModel by viewModels { IncidentViewModel.Factory(app.creation, app.reportPhotos) }
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val offlineViewModel: OfflineDataViewModel by viewModels {
-        val lastSync = app.sessions.current.flatMapLatest { session ->
-            if (session == null) flowOf(null)
-            else app.database.integrationDao().observeSyncState(app.synchronizer.stream(session.user.id))
-                .map { it?.lastSuccess?.let(Instant::parse) }
-        }
-        OfflineDataViewModel.Factory(app.messages, app.preferences, { app.synchronizer.synchronize(force = true) }, lastSync)
-    }
+    private val factory by lazy { app.mainViewModelFactory() }
+    private val loginViewModel: LoginViewModel by viewModels { factory }
+    private val homeViewModel: HomeViewModel by viewModels { factory }
+    private val sosViewModel: SosViewModel by viewModels { factory }
+    private val checkInViewModel: CheckInViewModel by viewModels { factory }
+    private val incidentViewModel: IncidentViewModel by viewModels { factory }
+    private val offlineViewModel: OfflineDataViewModel by viewModels { factory }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()

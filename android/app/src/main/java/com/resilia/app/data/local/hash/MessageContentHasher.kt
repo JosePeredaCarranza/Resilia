@@ -7,5 +7,4 @@ import com.resilia.app.core.protocol.model.ResiliaMessage
 object MessageContentHasher {
     private val hasher = ContentHasher()
     fun computeContentHash(message: ResiliaMessage): String = hasher.hash(message)
-    fun canonicalizeUnsignedMessage(message: ResiliaMessage): String = hasher.canonicalContent(message)
 }

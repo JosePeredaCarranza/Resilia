@@ -1,7 +1,5 @@
 package com.resilia.app.data.local.model
 
-import com.resilia.app.core.protocol.model.MessagePriority
-
 enum class LocalMessageStatus {
     PENDING,
     RECEIVED,
@@ -22,9 +20,3 @@ enum class AckScope {
     ACK_NODE,
     ACK_CENTRAL
 }
-
-data class InventoryItemSummary(
-    val id: String,
-    val contentHash: String,
-    val priority: MessagePriority
-)

@@ -3,7 +3,6 @@ package com.resilia.app.ui.incident
 import android.net.Uri
 import androidx.annotation.RawRes
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.resilia.app.R
 import com.resilia.app.data.local.ReportPhotos
@@ -71,14 +70,8 @@ internal class IncidentViewModel(
                     draft.copy(submitting = false, saved = true,
                         feedback = "Reporte guardado en este dispositivo.$detail")
                 }
-                is LocalCreationResult.ValidationError -> draft.copy(submitting = false, feedback = result.reason)
-                is LocalCreationResult.StorageError -> draft.copy(submitting = false, feedback = result.reason)
+                is LocalCreationResult.Failure -> draft.copy(submitting = false, feedback = result.reason)
             }
         }
-    }
-
-    class Factory(private val create: CreateLocalMessageUseCase, private val photos: ReportPhotos) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = IncidentViewModel(create, photos) as T
     }
 }

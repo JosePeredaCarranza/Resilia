@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +38,17 @@ internal val SosYellowFocus = Color(0xFFFFD900)
 internal val SosTextWhite = Color(0xFFF4F4F4)
 internal val SosTextGray = Color(0xFFA3ADB6)
 internal val SosGreen = Color(0xFF22C55E)
+
+@Composable
+internal fun SosPanel(content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = SosCardDark),
+        border = BorderStroke(1.dp, SosBorderDark),
+        content = content,
+    )
+}
 
 @Composable
 fun TarjetaIncidenteItem(
@@ -99,12 +111,7 @@ fun BotonOpcionRapida(
 
 @Composable
 fun TarjetaTransitoMesh(message: com.resilia.app.data.repository.StoredMessage? = null) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = SosCardDark),
-        border = BorderStroke(1.dp, SosBorderDark)
-    ) {
+    SosPanel {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(text = "TRÁNSITO DE RED MESH P2P", color = SosTextGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -136,12 +143,7 @@ fun NodoRedItem(nombre: String, detalle: String, activo: Boolean) {
 
 @Composable
 fun TarjetaLineaTiempoTrazabilidad(hora: String, message: com.resilia.app.data.repository.StoredMessage? = null) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = SosCardDark),
-        border = BorderStroke(1.dp, SosBorderDark)
-    ) {
+    SosPanel {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(text = "TRAZABILIDAD DE ENVÍO", color = SosTextGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             val peer = (message?.peerAcknowledgements ?: 0) > 0
