@@ -2,11 +2,11 @@ package com.resilia.app.data.repository
 
 import com.resilia.app.core.protocol.model.ResiliaPacket
 import com.resilia.app.data.local.dao.MessageDao
+import com.resilia.app.data.local.entity.MessageEntity
 import com.resilia.app.data.local.entity.MessageMapper
 import com.resilia.app.data.local.entity.ReceiptEventEntity
 import com.resilia.app.data.local.model.AckScope
 import com.resilia.app.data.local.model.DeduplicationResult
-import com.resilia.app.data.local.model.InventoryItemSummary
 import com.resilia.app.data.local.model.LocalMessageStatus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -16,26 +16,21 @@ class MessageRepository(
 ) {
 
     fun observeStoredMessages(): Flow<List<StoredMessage>> =
-        messageDao.observeAllMessages().map { entities ->
-            entities.map { entity ->
-                StoredMessage(
-                    message = MessageMapper.toPacket(entity).message,
-                    isLocalOrigin = entity.receivedFrom == null,
-                    status = LocalMessageStatus.valueOf(entity.localStatus),
-                    hopCount = entity.minHopCount,
-                    peerAcknowledgements = entity.ackPeerCount,
-                    acknowledgedByNode = entity.ackNode,
-                    acknowledgedByCentral = entity.ackCentral,
-                    verificationStatus = entity.verificationStatus,
-                )
-            }
-        }
+        messageDao.observeAllMessages().map { entities -> entities.map { it.toStoredMessage() } }
 
-    fun observeAllPackets(): Flow<List<ResiliaPacket>> {
-        return messageDao.observeAllMessages().map { list ->
-            list.map { MessageMapper.toPacket(it) }
-        }
-    }
+    suspend fun getStoredMessage(id: String): StoredMessage? =
+        messageDao.getById(id)?.toStoredMessage()
+
+    private fun MessageEntity.toStoredMessage() = StoredMessage(
+        message = MessageMapper.toPacket(this).message,
+        isLocalOrigin = receivedFrom == null,
+        status = LocalMessageStatus.valueOf(localStatus),
+        hopCount = minHopCount,
+        peerAcknowledgements = ackPeerCount,
+        acknowledgedByNode = ackNode,
+        acknowledgedByCentral = ackCentral,
+        verificationStatus = verificationStatus,
+    )
 
     suspend fun storeLocalMessage(
         packet: ResiliaPacket,
@@ -93,22 +88,6 @@ class MessageRepository(
 
     suspend fun getPacketById(id: String): ResiliaPacket? {
         return messageDao.getById(id)?.let { MessageMapper.toPacket(it) }
-    }
-
-    suspend fun getInventoryPage(
-        nowIso: String,
-        limit: Int = 50,
-        offset: Int = 0
-    ): List<InventoryItemSummary> {
-        val safeLimit = limit.coerceIn(1, 50)
-        return messageDao.getRelayableInventoryPage(nowIso, safeLimit, offset)
-            .map { MessageMapper.toInventorySummary(it) }
-    }
-
-    suspend fun getPacketsForTransfer(requestedIds: List<String>): List<ResiliaPacket> {
-        if (requestedIds.isEmpty()) return emptyList()
-        return messageDao.getMessagesByIdsOrdered(requestedIds)
-            .map { MessageMapper.toPacket(it) }
     }
 
     suspend fun recordDeliveryAck(

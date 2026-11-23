@@ -1,5 +1,5 @@
 // src/App.tsx
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { DashboardStats } from './components/DashboardStats.tsx';
 import { MapPanel } from './components/MapPanel.tsx';
@@ -173,6 +173,7 @@ function App() {
     try {
       const page = await services.reports.list({ ...filters, limit: PAGE_LIMIT, cursor: nextCursor });
       setItems((prev) => {
+        if (page.items.length === 0) return prev;
         const merged = mergeReportPages(prev, page.items);
         if (merged.conflicts.length > 0) setConflictCount((c) => c + merged.conflicts.length);
         return merged.items;
@@ -185,8 +186,10 @@ function App() {
     }
   };
 
-  const visibleItems =
-    demoMode && filterType !== 'ALL' ? items.filter((item) => item.message.type === filterType) : items;
+  const visibleItems = useMemo(
+    () => demoMode && filterType !== 'ALL' ? items.filter((item) => item.message.type === filterType) : items,
+    [demoMode, filterType, items],
+  );
   const selectedReport = resolveSelectedReport(visibleItems, selectedId);
   const roleAllowed = session ? canReadReports(session.user) : false;
 

@@ -4,10 +4,9 @@ from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import case, func, select, update
-from sqlalchemy.dialects.postgresql import insert as postgres_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from ..database import insert_for
 from ..models import CentralOutbox, MessageReception, ReceivedMessage
 
 
@@ -19,8 +18,7 @@ def utc_string(timestamp: int) -> str:
 
 
 def enqueue(db: Session, message_id: str, hop_count: int, accepted_at: str) -> None:
-    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
-    db.execute(insert(CentralOutbox).values(
+    db.execute(insert_for(db, CentralOutbox).values(
         message_id=message_id, min_hop_count=hop_count, enqueued_at=accepted_at,
     ).on_conflict_do_update(
         index_elements=[CentralOutbox.message_id],
@@ -35,8 +33,7 @@ def backfill(db: Session) -> None:
     ).join(MessageReception, MessageReception.message_id == ReceivedMessage.id)
     source = source.outerjoin(CentralOutbox, CentralOutbox.message_id == ReceivedMessage.id)
     source = source.where(CentralOutbox.message_id.is_(None)).group_by(ReceivedMessage.id)
-    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
-    db.execute(insert(CentralOutbox).from_select(
+    db.execute(insert_for(db, CentralOutbox).from_select(
         ["message_id", "min_hop_count", "enqueued_at"], source,
     ).on_conflict_do_nothing(index_elements=[CentralOutbox.message_id]))
 

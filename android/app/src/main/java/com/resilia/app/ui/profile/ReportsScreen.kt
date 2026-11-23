@@ -31,6 +31,7 @@ import com.resilia.app.R
 import com.resilia.app.core.protocol.model.ResiliaMessageType
 import com.resilia.app.ui.components.AppText
 import com.resilia.app.ui.components.SvgImage
+import com.resilia.app.ui.components.rememberFormKeyboard
 import com.resilia.app.ui.home.HomeMessage
 import com.resilia.app.ui.home.HomeUiState
 import com.resilia.app.ui.theme.LocalResiliaDark
@@ -51,13 +52,19 @@ internal fun ReportsScreen(state: HomeUiState, onBack: () -> Unit, onRetry: () -
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(ReportFilter.ALL) }
     var showFilters by remember { mutableStateOf(false) }
+    val keyboard = rememberFormKeyboard()
     val reports = remember(state.messages.sent, filter, query) {
+        val search = query.trim()
+        if (filter.type == null && search.isEmpty()) return@remember state.messages.sent
         state.messages.sent.filter { report ->
             (filter.type == null || filter.type == report.type) &&
-                listOf(report.title, report.summary, report.description).any { it.contains(query.trim(), ignoreCase = true) }
+                (search.isEmpty() ||
+                    report.title.contains(search, ignoreCase = true) ||
+                    report.summary.contains(search, ignoreCase = true) ||
+                    report.description.contains(search, ignoreCase = true))
         }
     }
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize().then(keyboard.outsideTaps()).imePadding()) {
         Box(Modifier.fillMaxWidth().heightIn(min = 64.dp), contentAlignment = Alignment.Center) {
             IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)
                 .semantics { contentDescription = "Volver" }) {
@@ -82,7 +89,7 @@ internal fun ReportsScreen(state: HomeUiState, onBack: () -> Unit, onRetry: () -
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(query, { query = it }, Modifier.weight(1f),
+                    OutlinedTextField(query, { query = it }, Modifier.weight(1f).then(keyboard.field()),
                         singleLine = true,
                         placeholder = { AppText("Buscar reporte...", 12f, color = Colors.Secondary, maxLines = 1) },
                         leadingIcon = { SvgImage(R.raw.reports_search, Modifier.size(18.dp), reportIcon()) },

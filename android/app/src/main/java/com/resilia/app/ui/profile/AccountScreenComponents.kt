@@ -42,6 +42,7 @@ internal fun AccountScreen(
     section: String,
     description: String,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val background = ResiliaColors.AccountBackground
@@ -50,7 +51,7 @@ internal fun AccountScreen(
         if (dark) listOf(Color(0xFF092333), Color(0xFF061A28), background)
         else listOf(background, background),
     )
-    Column(Modifier.fillMaxSize().background(brush)) {
+    Column(modifier.fillMaxSize().background(brush)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 59.dp).padding(start = 10.dp, end = 20.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

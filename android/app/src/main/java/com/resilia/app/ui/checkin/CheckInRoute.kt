@@ -6,20 +6,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 @Composable
 internal fun CheckInRoute(binding: CheckInBinding?, onBack: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf<PersonalStatus?>(null) }
-    var feedback by rememberSaveable { mutableStateOf<String?>(null) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // Al conectar el ViewModel, pasar su estado observado y sus eventos en CheckInBinding.
-    // El resultado del envío debe volver por state; aquí no asumimos que ya se entregó.
     if (binding != null) {
         CheckInScreen(binding.state, onBack, binding.onStatusSelected, binding.onSubmit)
     } else {
         CheckInScreen(
-            state = CheckInUiState(selectedStatus = selected, feedbackMessage = feedback),
+            state = CheckInUiState(selectedStatus = selected, errorMessage = error),
             onBack = onBack,
-            onStatusSelected = { selected = it; feedback = null },
-            onSubmit = {
-                feedback = "Vista de prueba: ${it.condition}. El envío todavía no está conectado."
+            onStatusSelected = {
+                selected = it
+                error = null
             },
+            onSubmit = { error = "El registro de check-in no está disponible." },
         )
     }
 }

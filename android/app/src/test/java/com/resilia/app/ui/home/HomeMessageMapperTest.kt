@@ -60,13 +60,16 @@ class HomeMessageMapperTest {
     }
 
     @Test
-    fun ownMessagesUseChronologyWhileIncomingAlertsPrioritizeUrgency() {
+    fun reportsAndAlertsPrioritizeUrgencyThenRecency() {
         val older = stored("older", ResiliaMessageType.SOS, createdAt = now.minusSeconds(300).toString())
         val recent = stored("recent", ResiliaMessageType.INCIDENT, createdAt = now.minusSeconds(60).toString())
-        val result = homeMessages(listOf(recent, older, older.copy(isLocalOrigin = true),
-            recent.copy(isLocalOrigin = true)), now)
+        val sos = stored("sos", ResiliaMessageType.SOS, local = true, createdAt = now.minusSeconds(120).toString())
+        val checkIn = stored("checkin", ResiliaMessageType.CHECK_IN, local = true, createdAt = now.toString())
+        val result = homeMessages(listOf(checkIn, recent, older, sos,
+            older.copy(isLocalOrigin = true), recent.copy(isLocalOrigin = true)), now)
         assertEquals(listOf("older", "recent"), result.alerts.map { it.id })
-        assertEquals(listOf("recent", "older"), result.sent.map { it.id })
+        assertEquals(listOf("sos", "older", "recent", "checkin"), result.sent.map { it.id })
+        assertEquals(MessageUrgency.LOW, result.sent.last().urgency)
     }
 
     @Test
@@ -103,7 +106,12 @@ class HomeMessageMapperTest {
         expiresAt: String = now.plusSeconds(3600).toString(),
     ) = StoredMessage(
         message = ResiliaMessage(1, id, "android-emisor", type,
-            if (type == ResiliaMessageType.SOS) MessagePriority.P1 else MessagePriority.P2,
+            when (type) {
+                ResiliaMessageType.SOS -> MessagePriority.P1
+                ResiliaMessageType.INCIDENT -> MessagePriority.P2
+                ResiliaMessageType.CHECK_IN -> MessagePriority.P4
+                else -> MessagePriority.P3
+            },
             createdAt, expiresAt, 8, buildJsonObject {
                 put("title", "Título real")
                 put("description", "Descripción real")

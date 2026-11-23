@@ -36,3 +36,15 @@ class MobileUpdatesPage(BaseModel):
     items: list[dict]
     next_cursor: str
     has_more: bool
+
+
+class MobileSentItem(BaseModel):
+    packet: dict
+    node: MobileReceipt
+
+
+class MobileSentPage(BaseModel):
+    protocol_version: Literal[1] = 1
+    items: list[MobileSentItem]
+    next_cursor: str
+    has_more: bool

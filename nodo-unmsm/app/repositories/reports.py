@@ -20,18 +20,18 @@ def filter_conditions(filters: ReportFilters):
     return conditions
 
 
-def reception_totals():
+def reception_totals(*conditions):
     return select(
         MessageReception.message_id,
         func.count().label("count"),
         func.min(MessageReception.accepted_at).label("first_received_at"),
         func.max(MessageReception.accepted_at).label("last_received_at"),
         func.min(MessageReception.hop_count).label("min_hop_count"),
-    ).group_by(MessageReception.message_id).subquery()
+    ).where(*conditions).group_by(MessageReception.message_id).subquery()
 
 
-def report_select():
-    totals = reception_totals()
+def report_select(*reception_conditions):
+    totals = reception_totals(*reception_conditions)
     return select(
         ReceivedMessage, func.coalesce(totals.c.count, 0),
         totals.c.first_received_at, totals.c.last_received_at, totals.c.min_hop_count,
@@ -55,15 +55,21 @@ def older_than(timestamp_column, id_column, position: CursorPosition):
 
 def list_reports(db: Session, filters: ReportFilters, limit: int, position: CursorPosition | None):
     created_at = ReceivedMessage.message["created_at"].as_string()
-    query = report_select().where(*filter_conditions(filters))
+    page = select(ReceivedMessage.id).where(*filter_conditions(filters))
     if position:
-        query = query.where(older_than(created_at, ReceivedMessage.id, position))
-    query = query.order_by(created_at.desc(), ReceivedMessage.id.desc()).limit(limit + 1)
+        page = page.where(older_than(created_at, ReceivedMessage.id, position))
+    page = page.order_by(created_at.desc(), ReceivedMessage.id.desc()).limit(limit + 1).cte("report_page")
+    query = (
+        report_select(MessageReception.message_id.in_(select(page.c.id)))
+        .join(page, page.c.id == ReceivedMessage.id)
+        .order_by(created_at.desc(), ReceivedMessage.id.desc())
+    )
     return [report_item(row) for row in db.execute(query)]
 
 
 def get_report(db: Session, report_id: str) -> ReportItem | None:
-    row = db.execute(report_select().where(ReceivedMessage.id == report_id)).first()
+    query = report_select(MessageReception.message_id == report_id)
+    row = db.execute(query.where(ReceivedMessage.id == report_id)).first()
     return report_item(row) if row else None
 
 

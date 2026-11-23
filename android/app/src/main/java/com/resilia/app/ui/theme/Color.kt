@@ -72,3 +72,30 @@ internal object ResiliaColors {
     val NavLabel = Color(0xFFB4C0CD)
     val NavProfileLabel = Color(0xFFA0ACB9)
 }
+
+internal object SosColors {
+    val Background: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF0F161E) else ResiliaColors.AppBackground
+    val Panel: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF1A232C) else ResiliaColors.Card
+    val SelectedPanel: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF3A1D24) else Color(0xFFFFE9E7)
+    val Border: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF2A3542) else ResiliaColors.CardOutline
+    val MutedPanel: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF253240) else Color(0xFFE3EBF0)
+    val Field: Color
+        @Composable get() = if (LocalResiliaDark.current) Color(0xFF141C24) else ResiliaColors.Card
+    val Text: Color @Composable get() = ResiliaColors.BrandText
+    val Secondary: Color @Composable get() = ResiliaColors.Secondary
+    val DangerText: Color
+        @Composable get() = if (LocalResiliaDark.current) ResiliaColors.Danger else Color(0xFFB51420)
+    val Focus: Color
+        @Composable get() = if (LocalResiliaDark.current) ResiliaColors.Warning else Color(0xFF755800)
+    val Primary = Color(0xFFC92A2A)
+    val OnPrimary = Color.White
+    val Success = Color(0xFF22C55E)
+    val SuccessText: Color
+        @Composable get() = if (LocalResiliaDark.current) Success else Color(0xFF126B35)
+    val OnSuccess = Color(0xFF0F161E)
+}

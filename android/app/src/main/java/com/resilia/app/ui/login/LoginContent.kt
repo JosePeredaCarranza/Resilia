@@ -1,9 +1,6 @@
 package com.resilia.app.ui.login
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -51,7 +48,6 @@ internal fun LoginHeader(layout: LoginLayout) {
         alignment = Alignment.Center,
     )
 }
-
 @Composable
 internal fun LoginHighlights(layout: LoginLayout) {
     SvgImage(R.raw.login_sos, layout.at(78f, 517f, 38f, 38f))
@@ -71,30 +67,4 @@ internal fun LoginHighlights(layout: LoginLayout) {
         "Reportes de\nincidentes", 12f, FontWeight.Bold, ResiliaColors.TextPrimary, layout,
         layout.at(254f, 561f, 108f, 31f), TextAlign.Center,
     )
-}
-
-@Composable
-internal fun LoginAlternatives(layout: LoginLayout) {
-    SvgImage(R.raw.login_divider, layout.at(22f, 793f, 128f, 1f))
-    SvgImage(R.raw.login_divider, layout.at(263f, 793f, 128f, 1f))
-    LoginText(
-        "O inicia sesión con", 10f, FontWeight.Bold, ResiliaColors.TextSecondary, layout,
-        layout.at(151f, 786f, 110f, 16f), TextAlign.Center,
-    )
-
-    val shape = RoundedCornerShape(layout.dp(15f))
-    Box(
-        layout.at(43f, 813f, 326f, 43f)
-            .clip(shape)
-            .background(ResiliaColors.Surface)
-            .border(layout.dp(1f), ResiliaColors.Outline, shape)
-    )
-    Image(
-        painter = painterResource(R.drawable.login_google),
-        contentDescription = null,
-        modifier = layout.at(61f, 822f, 26f, 26f),
-    )
-    Box(layout.at(43f, 813f, 326f, 43f), contentAlignment = Alignment.Center) {
-        LoginText("Continuar con Google", 12f, FontWeight.Bold, ResiliaColors.OnSurface, layout)
-    }
 }

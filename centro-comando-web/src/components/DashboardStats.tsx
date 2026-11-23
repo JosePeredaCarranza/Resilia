@@ -8,22 +8,25 @@ interface DashboardStatsProps {
 }
 
 export function DashboardStats({ items, summary }: DashboardStatsProps) {
-  const totalReports = summary ? summary.total_reports : items.length;
-  const sosCount = summary
-    ? summary.by_type.SOS
-    : items.filter((item) => item.message.type === 'SOS').length;
-  const verifiedCount = summary
-    ? (summary.by_authenticity.VERIFIED ?? 0)
-    : items.filter((item) => item.authenticity === 'VERIFIED').length;
-  const unverifiedCount = Math.max(0, totalReports - verifiedCount);
+  let loadedSos = 0;
+  let loadedVerified = 0;
+  let reportsWithHops = 0;
+  let totalHops = 0;
 
-  const hopsValues = items
-    .map((item) => item.min_hop_count)
-    .filter((hops): hops is number => hops !== null);
-  const avgHops =
-    hopsValues.length > 0
-      ? (hopsValues.reduce((acc, value) => acc + value, 0) / hopsValues.length).toFixed(1)
-      : '—';
+  for (const item of items) {
+    if (item.message.type === 'SOS') loadedSos += 1;
+    if (item.authenticity === 'VERIFIED') loadedVerified += 1;
+    if (item.min_hop_count !== null) {
+      reportsWithHops += 1;
+      totalHops += item.min_hop_count;
+    }
+  }
+
+  const totalReports = summary ? summary.total_reports : items.length;
+  const sosCount = summary ? summary.by_type.SOS : loadedSos;
+  const verifiedCount = summary ? (summary.by_authenticity.VERIFIED ?? 0) : loadedVerified;
+  const unverifiedCount = Math.max(0, totalReports - verifiedCount);
+  const avgHops = reportsWithHops > 0 ? (totalHops / reportsWithHops).toFixed(1) : '—';
 
   const cardBase: CSSProperties = {
     padding: '18px 20px',

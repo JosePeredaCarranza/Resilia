@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.resilia.app.MainActivity
@@ -38,7 +39,13 @@ class EmergencyNotifications(private val context: Context, private val settings:
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
         }
         manager.createNotificationChannel(channel)
-        val openApp = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java),
+        val target = incoming.minBy { it.message.priority.ordinal }.message.id
+        val openMessage = Intent(context, MainActivity::class.java).apply {
+            data = Uri.Builder().scheme("resilia").authority("mensaje").appendPath(target).build()
+            putExtra(EXTRA_MESSAGE_ID, target)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val openApp = PendingIntent.getActivity(context, 1, openMessage,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         val message = when (incoming.singleOrNull()?.message?.type) {
@@ -56,6 +63,7 @@ class EmergencyNotifications(private val context: Context, private val settings:
     }
 
     companion object {
+        internal const val EXTRA_MESSAGE_ID = "com.resilia.app.extra.MESSAGE_ID"
         private val ALERT_TYPES = setOf(ResiliaMessageType.NOTICE, ResiliaMessageType.SOS, ResiliaMessageType.INCIDENT)
     }
 }

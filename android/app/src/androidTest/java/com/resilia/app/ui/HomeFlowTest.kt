@@ -16,6 +16,7 @@ import java.io.File
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.mockwebserver.MockResponse
@@ -72,6 +73,10 @@ class HomeFlowTest {
         compose.onAllNodesWithText("No verificado", substring = true).assertCountEquals(2)
         SystemClock.sleep(2_000) // Permitir que desaparezca la notificación del login.
         screenshot("resilia-inicio-avisos")
+        compose.onNodeWithText("Guía de seguridad ante sismos").performClick()
+        compose.onNodeWithText("Consulta rutas y puntos de reunión.").assertIsDisplayed()
+        compose.onNodeWithText("TRAZABILIDAD DE ENVÍO").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Volver").performClick()
 
         compose.onNodeWithText("Mis envíos").performClick()
         compose.onNodeWithText("SOS: Persona atrapada · Heridos: 2").assertIsDisplayed()
@@ -90,6 +95,7 @@ class HomeFlowTest {
         screenshot("resilia-perfil")
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("José Pereda").assertIsDisplayed()
+        sendSosFromProfile()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Peligro: Cable caído cerca de la Biblioteca Central").assertIsDisplayed()
         compose.onNodeWithText("Perfil").performClick()
@@ -103,6 +109,34 @@ class HomeFlowTest {
         }
         compose.onNodeWithText("SOS: Actualización recibida en vivo").assertIsDisplayed()
         assertEquals("/v1/auth/login", server.takeRequest().path)
+    }
+
+    private fun sendSosFromProfile() {
+        val reference = "Aula 204 · ${UUID.randomUUID()}"
+        compose.onNodeWithText("SOS").performClick()
+        compose.onNodeWithText("Solicita ayuda urgente").assertHasNoClickAction()
+        compose.onNodeWithText("Creemos que te encuentras aquí").assertHasNoClickAction()
+        compose.onNodeWithText("Persona\natrapada").performScrollTo().assertIsNotSelected().performClick().assertIsSelected()
+        val field = compose.onNode(hasSetTextAction())
+        field.performScrollTo().performClick().performTextInput(reference)
+        field.assertIsFocused()
+        compose.onNodeWithText("Pedir SOS").performTouchInput { click() }
+        field.assertIsNotFocused()
+
+        compose.onNodeWithText("ENVIAR SOS AHORA", substring = true).performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Alerta SOS guardada").fetchSemanticsNodes().isNotEmpty()
+        }
+        val app = compose.activity.application as ResiliaApplication
+        val savedId = runBlocking {
+            app.messages.observeStoredMessages().first()
+                .first { it.isLocalOrigin && it.message.payload["building"] == kotlinx.serialization.json.JsonPrimitive(reference) }
+                .message.id
+        }
+        fixtureIds.add(savedId)
+        compose.onNodeWithText(reference, substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Cerrar").assertIsDisplayed().performClick()
+        compose.onNodeWithText("José Pereda").assertIsDisplayed()
     }
 
     private fun addLiveMessage() = runBlocking {
@@ -149,10 +183,10 @@ class HomeFlowTest {
         SystemClock.sleep(400) // Esperar la presentación del frame y el final del ripple.
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-        val sos = compose.onNodeWithText("SOS").fetchSemanticsNode().boundsInRoot
-        val density = compose.activity.resources.displayMetrics.density
+        val sos = compose.onNodeWithTag("main-sos-circle", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInWindow
         assertEquals("El botón SOS debe verse completo en $name", ResiliaColors.Sos.toArgb(),
-            bitmap.getPixel((sos.center.x + 20 * density).toInt(), (sos.top + 15 * density).toInt()))
+            bitmap.getPixel((sos.center.x + sos.width * 0.35f).toInt(), sos.center.y.toInt()))
         File(instrumentation.targetContext.getExternalFilesDir(null), "$name.png").outputStream().use {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
         }

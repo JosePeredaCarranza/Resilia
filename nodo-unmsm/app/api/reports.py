@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import UUID4
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -70,7 +71,7 @@ def report_receptions(report_id: UUID4, query: Annotated[PageQuery, Query()], db
     scope = f"receptions:{report_id}"
     position = cursor_position(query.cursor, scope)
     with database_read():
-        if db.get(ReceivedMessage, str(report_id)) is None:
+        if db.scalar(select(ReceivedMessage.id).where(ReceivedMessage.id == str(report_id))) is None:
             raise HTTPException(status_code=404, detail="Reporte no encontrado")
         rows = reports.list_receptions(db, str(report_id), query.limit, position)
     items = rows[:query.limit]

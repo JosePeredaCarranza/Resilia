@@ -21,8 +21,17 @@ interface IntegrationDao {
     @Query("SELECT id FROM messages ORDER BY id")
     fun observeIds(): Flow<List<String>>
 
+    @Query("UPDATE messages SET received_from = NULL WHERE id = :id AND received_from IS NOT NULL")
+    suspend fun markOwnMessage(id: String)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertPending(value: PendingPeerDelivery): Long
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM receipt_events
+        WHERE message_id = :messageId AND receiver_id = :peerSenderId AND ack_scope = 'ACK_PEER')
+    """)
+    suspend fun hasPeerAck(messageId: String, peerSenderId: String): Boolean
 
     @Query("SELECT COUNT(*) FROM pending_peer_deliveries WHERE message_id = :id AND peer_id = :peer")
     suspend fun isPending(id: String, peer: String): Int

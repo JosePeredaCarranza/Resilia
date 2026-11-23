@@ -15,13 +15,15 @@ Pantallas de referencia: Figma `246:563` (Avisos oficiales), `210:743`
 - SOS, Check-in y Reporte de peligro conservan la cabecera visible al desplazar
   sus formularios y respetan los márgenes del sistema.
 - Perfil muestra el último check-in vigente con su color. Mi identificador
-  muestra un QR con el UUID de la cuenta y también permite copiarlo.
-- Mis datos guarda el nombre y teléfono opcional en el dispositivo, por cuenta.
+  muestra el código público de la cuenta en un QR y permite copiarlo o compartirlo.
+- Mis datos permite editar el nombre y el teléfono opcional. Guarda los cambios
+  mediante la API de perfil y conserva los datos de la cuenta en la sesión.
   Mis reportes usa los datos reales y permite buscar, filtrar y abrir el detalle.
 - Configuración y Notificaciones abren los mismos ajustes. El sonido y la vibración
   se aplican a los avisos y alertas que entran durante una sesión, sujetos a permisos
-  del sistema. Compartir ubicación es voluntario y utiliza una posición reciente
-  disponible del sistema cuando se crea un mensaje. Español (Perú) es el idioma
+  del sistema. Compartir ubicación es voluntario y requiere permiso de ubicación
+  precisa. Los envíos incluyen una posición GPS reciente cuando está disponible.
+  SOS admite una referencia manual y se puede enviar sin coordenadas. Español (Perú) es el idioma
   disponible, y Privacidad abre los ajustes de permisos de Android.
 
 ## Flujo y organización
@@ -42,10 +44,10 @@ No hay cambios de esquema ni migraciones en esta entrega.
 
 ## Reglas de los datos
 
-- **Mis envíos:** SOS, INCIDENT y CHECK_IN creados en este móvil. La procedencia
-  se obtiene de `received_from`: `storeLocalMessage` lo guarda nulo y
-  `receivePeerPacket` guarda el identificador del peer. No se compara el UUID
-  de la cuenta con `origin_id`, porque representan identidades diferentes.
+- **Mis envíos:** SOS, INCIDENT y CHECK_IN de la cuenta activa. Los envíos locales
+  permanecen en Room al cerrar y abrir la app. En una instalación nueva se recuperan
+  los que la cuenta envió directamente al Nodo desde que se registra su historial.
+  La descarga conserva el acuse y deduplica por UUID y contenido.
 - Los envíos propios se ordenan por fecha, conservando el historial expirado.
   `ACK_PEER`, `ACK_NODE` y `ACK_CENTRAL` se muestran por separado. Los saltos no
   acreditan entrega y ningún comprobante acredita atención de una emergencia.

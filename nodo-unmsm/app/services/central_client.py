@@ -5,21 +5,13 @@ import rfc8785
 from pydantic import ValidationError
 
 from ..core.central_config import CentralConfig
+from ..core.json_objects import unique_object
 from ..schemas.central import CentralResponse
 from ..schemas.messages import MAX_BATCH_BYTES
 
 
 class CentralError(Exception):
     """Código controlado sin cuerpo, URL ni credenciales del servidor remoto."""
-
-
-def unique_object(pairs):
-    value = {}
-    for key, item in pairs:
-        if key in value:
-            raise ValueError("Clave repetida")
-        value[key] = item
-    return value
 
 
 class CentralClient:

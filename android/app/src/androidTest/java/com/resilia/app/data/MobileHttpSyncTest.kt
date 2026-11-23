@@ -46,6 +46,7 @@ class MobileHttpSyncTest {
                 server.dispatcher = object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse {
                         val text = when (request.path?.substringBefore('?')) {
+                            "/v1/mobile/sent" -> return MockResponse().setResponseCode(404)
                             "/v1/messages/batch" -> {
                                 val batchId = Json.parseToJsonElement(request.body.readUtf8()).jsonObject["batch_id"]!!.jsonPrimitive.content
                                 """{"protocol_version":1,"batch_id":"$batchId","receiver_id":"node",
@@ -124,12 +125,14 @@ class MobileHttpSyncTest {
                 val conflict = notice.copy(message = notice.message.copy(payload = buildJsonObject {
                     put("title", "Conflicto"); put("description", "Contenido diferente")
                 }))
+                server.enqueue(MockResponse().setResponseCode(404))
                 server.enqueue(MockResponse().setBody("""{"protocol_version":1,"items":[${Json.encodeToString(notice)},
                     ${Json.encodeToString(conflict)}],"next_cursor":"bad","has_more":false}"""))
                 val sync = synchronizer(db, MessageRepository(db.messageDao()), server)
                 assertTrue(sync.synchronize().isFailure)
                 assertNull(db.messageDao().getById(notice.message.id))
                 assertNull(db.integrationDao().syncState(sync.stream(owner)))
+                server.enqueue(MockResponse().setResponseCode(404))
                 server.enqueue(MockResponse().setBody("""{"protocol_version":1,"items":[${Json.encodeToString(notice)}],
                     "next_cursor":"good","has_more":false}"""))
                 val result = sync.synchronize()
@@ -137,6 +140,43 @@ class MobileHttpSyncTest {
                 assertNotNull(db.messageDao().getById(notice.message.id))
             } finally { db.close() }
         }
+    }
+
+    @Test
+    fun cleanDeviceRestoresOwnExpiredReportOnlyOnceAndKeepsItsReceipt() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, ResiliaDatabase::class.java).build()
+        try {
+            MockWebServer().use { server ->
+                server.start()
+                val savedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).minusSeconds(7200)
+                val packet = packet(ResiliaMessageType.INCIDENT, savedAt)
+                val nodeReceipt = NodeReceipt("ACK_NODE", "node", UUID.randomUUID().toString(), savedAt.toString())
+                val sent = SentResponse(1, listOf(SentItem(packet, nodeReceipt)), "saved-sent", false)
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        val body = when (request.path?.substringBefore('?')) {
+                            "/v1/mobile/sent" -> Json.encodeToString(sent)
+                            "/v1/mobile/message-status" -> """{"protocol_version":1,"items":[]}"""
+                            "/v1/sync/updates" -> """{"protocol_version":1,"items":[],"next_cursor":"end","has_more":false}"""
+                            else -> return MockResponse().setResponseCode(500)
+                        }
+                        return MockResponse().setBody(body)
+                    }
+                }
+                val sync = synchronizer(db, MessageRepository(db.messageDao()), server)
+                repeat(2) {
+                    val result = sync.synchronize()
+                    assertTrue(result.exceptionOrNull()?.stackTraceToString(), result.isSuccess)
+                }
+                val row = db.integrationDao().allMessages().single()
+                assertEquals(packet.message.id, row.id)
+                assertEquals("EXPIRED", row.localStatus)
+                assertNull(row.receivedFrom)
+                assertTrue(row.ackNode)
+                assertFalse(row.ackCentral)
+                assertEquals(nodeReceipt.receipt_id, db.messageDao().getReceiptEventsForMessage(row.id).single().receiptId)
+            }
+        } finally { db.close() }
     }
 
     private fun synchronizer(db: ResiliaDatabase, repo: MessageRepository, server: MockWebServer): HttpSynchronizer {

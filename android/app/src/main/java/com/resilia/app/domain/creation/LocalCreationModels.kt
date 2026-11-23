@@ -35,6 +35,10 @@ sealed interface LocalCreationRequest {
 
 sealed interface LocalCreationResult {
     data class Success(val packet: ResiliaPacket) : LocalCreationResult
-    data class ValidationError(val reason: String) : LocalCreationResult
-    data class StorageError(val reason: String) : LocalCreationResult
+    sealed interface Failure : LocalCreationResult {
+        val reason: String
+    }
+
+    data class ValidationError(override val reason: String) : Failure
+    data class StorageError(override val reason: String) : Failure
 }

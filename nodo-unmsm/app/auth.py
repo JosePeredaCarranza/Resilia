@@ -148,25 +148,19 @@ def bearer_token(authorization: str | None) -> str:
     return token
 
 
-def current_session(
+def current_user(
     db: Annotated[Session, Depends(get_db)],
     authorization: Annotated[str | None, Header()] = None,
-) -> AuthSession:
+) -> User:
     token = bearer_token(authorization)
-    session = db.get(AuthSession, hash_token(token))
-    if session is None:
-        raise unauthorized()
-    user = db.get(User, session.user_id)
+    user = db.scalar(
+        select(User)
+        .join(AuthSession, AuthSession.user_id == User.id)
+        .where(AuthSession.token_hash == hash_token(token))
+    )
     if user is None or not user.is_active:
         raise unauthorized()
-    return session
-
-
-def current_user(
-    session: Annotated[AuthSession, Depends(current_session)],
-    db: Annotated[Session, Depends(get_db)],
-) -> User:
-    return db.get(User, session.user_id)
+    return user
 
 
 def require_roles(*allowed_roles: str):

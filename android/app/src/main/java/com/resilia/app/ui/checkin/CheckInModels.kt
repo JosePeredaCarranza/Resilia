@@ -15,8 +15,8 @@ data class CheckInUiState(
     val building: String? = null,
     val location: CheckInLocation? = null,
     val isSubmitting: Boolean = false,
+    val isSaved: Boolean = false,
     val errorMessage: String? = null,
-    val feedbackMessage: String? = null,
 )
 
 /** Intención de envío; la UI no crea paquetes, identificadores ni registros locales. */

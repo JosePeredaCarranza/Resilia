@@ -13,12 +13,13 @@ class CreateLocalMessageUseCase(
     private val messageRepository: MessageRepository,
     private val originIdProvider: suspend () -> String,
     private val factory: LocalMessageFactory = LocalMessageFactory(),
-    private val locationProvider: () -> GeoCoordinates? = { null },
+    private val locationProvider: suspend () -> GeoCoordinates? = { null },
 ) {
 
     suspend fun execute(
         request: LocalCreationRequest,
-        now: Instant = Instant.now()
+        now: Instant = Instant.now(),
+        useDeviceLocation: Boolean = true,
     ): LocalCreationResult {
         val validationError = validate(request)
         if (validationError != null) {
@@ -32,7 +33,7 @@ class CreateLocalMessageUseCase(
             return LocalCreationResult.ValidationError("Identificador de emisor inválido")
         }
 
-        val location = if (request.location == null) locationProvider() else null
+        val location = if (request.location == null && useDeviceLocation) locationProvider() else null
         val located = if (location == null) request else when (request) {
             is LocalCreationRequest.Sos -> request.copy(location = location)
             is LocalCreationRequest.Incident -> request.copy(location = location)

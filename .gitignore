@@ -1,0 +1,30 @@
+# Android y Gradle
+.gradle/
+**/build/
+local.properties
+**/local.properties
+*.apk
+*.aab
+
+# Android Studio / IntelliJ
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/caches/
+*.iml
+
+# Credenciales
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example
+
+# Python (backends)
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db

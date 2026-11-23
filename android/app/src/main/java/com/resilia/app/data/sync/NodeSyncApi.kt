@@ -40,6 +40,13 @@ private data class StatusRequest(val protocol_version: Int = 1, val message_ids:
 data class UpdatesResponse(val protocol_version: Int, val items: List<ResiliaPacket>,
     val next_cursor: String, val has_more: Boolean)
 
+@Serializable
+data class SentItem(val packet: ResiliaPacket, val node: NodeReceipt)
+
+@Serializable
+data class SentResponse(val protocol_version: Int, val items: List<SentItem>,
+    val next_cursor: String, val has_more: Boolean)
+
 class SyncHttpException(val code: Int) : IOException(
     if (code == 401 || code == 403) "El nodo no autorizó la sincronización; los datos siguen guardados."
     else "El nodo no pudo completar la sincronización (HTTP $code)."
@@ -90,13 +97,25 @@ class NodeSyncApi(
     }
 
     suspend fun updates(token: String, cursor: String?): UpdatesResponse {
-        val url = (base + "/v1/sync/updates").toHttpUrl().newBuilder().addQueryParameter("limit", "50")
-        cursor?.let { url.addQueryParameter("cursor", it) }
-        val page = decode<UpdatesResponse>(execute(Request.Builder().url(url.build())
-            .header("Authorization", "Bearer $token").get().build()))
+        val page = decode<UpdatesResponse>(getPage("/v1/sync/updates", token, cursor))
         requireResponse(page.protocol_version == 1 && page.items.size <= 50 &&
             page.next_cursor.length in 1..1024 && (!page.has_more || page.next_cursor != cursor))
         return page
+    }
+
+    suspend fun sent(token: String, cursor: String?): SentResponse {
+        val page = decode<SentResponse>(getPage("/v1/mobile/sent", token, cursor))
+        val ids = page.items.map { it.packet.message.id }
+        requireResponse(page.protocol_version == 1 && ids.size <= 50 && ids.distinct().size == ids.size &&
+            page.next_cursor.length in 1..1024 && (!page.has_more || page.next_cursor != cursor))
+        page.items.forEach { validateReceipt(it.node, "ACK_NODE") }
+        return page
+    }
+
+    private suspend fun getPage(path: String, token: String, cursor: String?): String {
+        val url = (base + path).toHttpUrl().newBuilder().addQueryParameter("limit", "50")
+        cursor?.let { url.addQueryParameter("cursor", it) }
+        return execute(Request.Builder().url(url.build()).header("Authorization", "Bearer $token").get().build())
     }
 
     private suspend fun post(path: String, token: String, body: String): String =

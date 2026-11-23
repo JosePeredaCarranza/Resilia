@@ -3,7 +3,6 @@ package com.resilia.app.ui.incident
 import android.net.Uri
 import androidx.annotation.RawRes
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.resilia.app.R
 import com.resilia.app.data.local.ReportPhotos
@@ -12,6 +11,7 @@ import com.resilia.app.domain.creation.LocalCreationRequest
 import com.resilia.app.domain.creation.LocalCreationResult
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -25,8 +25,8 @@ internal enum class IncidentKind(val title: String, @param:RawRes val icon: Int,
 
 internal data class IncidentState(
     val kind: IncidentKind? = null,
-    val blocksPassage: Boolean = false,
-    val isSpreading: Boolean = false,
+    val blocksPassage: Boolean? = null,
+    val isSpreading: Boolean? = null,
     val details: String = "",
     val photo: Uri? = null,
     val submitting: Boolean = false,
@@ -40,8 +40,20 @@ internal class IncidentViewModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(IncidentState())
     val state = mutableState.asStateFlow()
+    private var submission: Job? = null
 
-    fun reset() { if (!state.value.submitting) mutableState.value = IncidentState() }
+    fun clearAccount() {
+        submission?.cancel()
+        mutableState.value = IncidentState()
+    }
+
+    fun open() {
+        if (state.value.saved) reset()
+    }
+
+    fun reset() {
+        if (!state.value.submitting) mutableState.value = IncidentState()
+    }
 
     fun edit(change: (IncidentState) -> IncidentState) {
         mutableState.update { if (it.submitting) it else change(it).copy(saved = false, feedback = null) }
@@ -52,12 +64,12 @@ internal class IncidentViewModel(
         val kind = draft.kind ?: return
         if (draft.submitting || draft.saved) return
         mutableState.value = draft.copy(submitting = true, feedback = null)
-        viewModelScope.launch {
+        submission = viewModelScope.launch {
             val description = buildString {
                 append(kind.title.replace('\n', ' '))
                 if (draft.details.isNotBlank()) append(" · ").append(draft.details.trim())
-                append(" · Impide el paso: ").append(if (draft.blocksPassage) "Sí" else "No")
-                append(" · Peligro expandiéndose: ").append(if (draft.isSpreading) "Sí" else "No")
+                draft.blocksPassage?.let { append(" · Impide el paso: ").append(if (it) "Sí" else "No") }
+                draft.isSpreading?.let { append(" · Peligro expandiéndose: ").append(if (it) "Sí" else "No") }
             }
             val result = create.execute(LocalCreationRequest.Incident(description = description))
             mutableState.value = when (result) {
@@ -71,14 +83,8 @@ internal class IncidentViewModel(
                     draft.copy(submitting = false, saved = true,
                         feedback = "Reporte guardado en este dispositivo.$detail")
                 }
-                is LocalCreationResult.ValidationError -> draft.copy(submitting = false, feedback = result.reason)
-                is LocalCreationResult.StorageError -> draft.copy(submitting = false, feedback = result.reason)
+                is LocalCreationResult.Failure -> draft.copy(submitting = false, feedback = result.reason)
             }
         }
-    }
-
-    class Factory(private val create: CreateLocalMessageUseCase, private val photos: ReportPhotos) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = IncidentViewModel(create, photos) as T
     }
 }

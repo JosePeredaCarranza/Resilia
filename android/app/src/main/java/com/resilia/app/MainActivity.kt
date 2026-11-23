@@ -2,6 +2,7 @@ package com.resilia.app
 
 import android.os.Bundle
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.content.pm.PackageManager
 import android.widget.Toast
@@ -22,10 +23,12 @@ import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import com.resilia.app.ui.home.HomeViewModel
+import com.resilia.app.data.preferences.EmergencyNotifications
 import com.resilia.app.ui.login.LoginScreen
 import com.resilia.app.ui.login.LoginViewModel
 import com.resilia.app.ui.navigation.MainActions
 import com.resilia.app.ui.navigation.MainScreens
+import com.resilia.app.ui.navigation.mainViewModelFactory
 import com.resilia.app.ui.sos.SosFlowScreen
 import com.resilia.app.ui.sos.SosViewModel
 import com.resilia.app.ui.theme.RESILIATheme
@@ -37,41 +40,27 @@ import com.resilia.app.ui.offline.OfflineDataViewModel
 import com.resilia.app.ui.offline.OfflineDataBinding
 import com.resilia.app.p2p.MeshService
 import com.resilia.app.p2p.transport.NearbyPermissionsHelper
-import java.time.Instant
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as ResiliaApplication
+    private var pendingMessageId by mutableStateOf<String?>(null)
     private val meshPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (app.sessions.current.value != null) MeshService.start(this)
     }
-    private val loginViewModel: LoginViewModel by viewModels {
-        LoginViewModel.Factory((application as ResiliaApplication).sessions)
-    }
-    private val homeViewModel: HomeViewModel by viewModels {
-        HomeViewModel.Factory(application as ResiliaApplication)
-    }
-    private val sosViewModel: SosViewModel by viewModels {
-        SosViewModel.Factory(app.creation, app.messages)
-    }
-    private val checkInViewModel: CheckInViewModel by viewModels { CheckInViewModel.Factory(app.creation) }
-    private val incidentViewModel: IncidentViewModel by viewModels { IncidentViewModel.Factory(app.creation, app.reportPhotos) }
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val offlineViewModel: OfflineDataViewModel by viewModels {
-        val lastSync = app.sessions.current.flatMapLatest { session ->
-            if (session == null) flowOf(null)
-            else app.database.integrationDao().observeSyncState(app.synchronizer.stream(session.user.id))
-                .map { it?.lastSuccess?.let(Instant::parse) }
-        }
-        OfflineDataViewModel.Factory(app.messages, app.preferences, { app.synchronizer.synchronize(force = true) }, lastSync)
-    }
+    private val factory by lazy { app.mainViewModelFactory() }
+    private val loginViewModel: LoginViewModel by viewModels { factory }
+    private val homeViewModel: HomeViewModel by viewModels { factory }
+    private val sosViewModel: SosViewModel by viewModels { factory }
+    private val checkInViewModel: CheckInViewModel by viewModels { factory }
+    private val incidentViewModel: IncidentViewModel by viewModels { factory }
+    private val offlineViewModel: OfflineDataViewModel by viewModels { factory }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        pendingMessageId = if (savedInstanceState == null) intent.messageId()
+            else savedInstanceState.getString(EmergencyNotifications.EXTRA_MESSAGE_ID)
         splashScreen.setKeepOnScreenCondition { loginViewModel.state.value.isRestoringSession }
         enableEdgeToEdge()
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -83,10 +72,11 @@ class MainActivity : ComponentActivity() {
             RESILIATheme(darkTheme = settings.darkMode, dynamicColor = false) {
                 val state by loginViewModel.state.collectAsState()
                 var showSosFlow by rememberSaveable { mutableStateOf(false) }
+                var lastAccount by rememberSaveable { mutableStateOf<String?>(null) }
                 val navigation = rememberSaveableStateHolder()
                 SideEffect {
                     WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars =
-                        !settings.darkMode && state.session != null && !showSosFlow
+                        !settings.darkMode && state.session != null
                 }
 
                 LaunchedEffect(loginViewModel) {
@@ -96,8 +86,25 @@ class MainActivity : ComponentActivity() {
                 }
                 val session = state.session
                 LaunchedEffect(session?.user?.id) {
-                    showSosFlow = false
+                    if (!state.isRestoringSession && lastAccount != session?.user?.id) {
+                        showSosFlow = false
+                        checkInViewModel.clearAccount()
+                        incidentViewModel.clearAccount()
+                        lastAccount = session?.user?.id
+                    }
+                    if (!state.isRestoringSession) sosViewModel.bindAccount(session?.user?.id)
                     if (session != null) requestMeshPermissions()
+                }
+                LaunchedEffect(session?.user?.id, pendingMessageId) {
+                    if (session != null) {
+                        pendingMessageId?.let { id ->
+                            sosViewModel.bindAccount(session.user.id)
+                            sosViewModel.state.first { !it.isSubmitting }
+                            sosViewModel.openMessage(id)
+                            pendingMessageId = null
+                            showSosFlow = true
+                        }
+                    }
                 }
                 if (session == null) {
                     LoginScreen(
@@ -110,8 +117,9 @@ class MainActivity : ComponentActivity() {
                 } else if (showSosFlow) {
                     SosFlowScreen(
                         viewModel = sosViewModel,
-                        onSalirAlInicio = { showSosFlow = false },
+                        onClose = { showSosFlow = false },
                         reportPhoto = app.reportPhotos::find,
+                        mobileSettings = app.mobileSettings,
                     )
                 } else {
                     val homeState by homeViewModel.state.collectAsState()
@@ -139,10 +147,11 @@ class MainActivity : ComponentActivity() {
                         ),
                         checkIn = CheckInBinding(checkInState, checkInViewModel::onStatusSelected, checkInViewModel::submit),
                         offlineData = OfflineDataBinding(offlineState, offlineViewModel::onResourceEnabledChange,
-                            offlineViewModel::synchronizeNow, {}),
+                            offlineViewModel::synchronizeNow),
                         mobileSettings = app.mobileSettings,
                         incident = { back -> IncidentScreen(incidentViewModel, back) },
-                        onOpenIncident = incidentViewModel::reset,
+                        onOpenIncident = incidentViewModel::open,
+                        onOpenCheckIn = checkInViewModel::reset,
                         profileEdit = profileEdit,
                         onSaveProfile = loginViewModel::saveProfile,
                         onOpenPersonalData = loginViewModel::resetProfileFeedback,
@@ -152,6 +161,21 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.messageId()?.let { pendingMessageId = it }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(EmergencyNotifications.EXTRA_MESSAGE_ID, pendingMessageId)
+    }
+
+    private fun Intent.messageId(): String? = getStringExtra(EmergencyNotifications.EXTRA_MESSAGE_ID)
+        ?.takeIf { it.length == 36 && data?.scheme == "resilia" &&
+            data?.authority == "mensaje" && data?.lastPathSegment == it }
 
     private fun requestMeshPermissions() {
         val permissions = NearbyPermissionsHelper.getRequiredPermissions().toMutableList()

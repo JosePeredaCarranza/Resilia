@@ -1,11 +1,8 @@
 package com.resilia.app.ui.home
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.resilia.app.ResiliaApplication
 import com.resilia.app.data.repository.StoredMessage
-import com.resilia.app.p2p.transport.PeerConnectionState
 import java.time.Clock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -39,23 +36,4 @@ class HomeViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     fun retry() = refresh.update { it + 1 }
-
-    class Factory(private val app: ResiliaApplication) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            val connection = combine(app.network.isOnline, app.transport.isMeshActive, app.transport.peers) {
-                    online, meshActive, peers ->
-                ConnectionStatus(online, meshActive, peers.values.count {
-                    it.state in setOf(PeerConnectionState.DISCOVERED, PeerConnectionState.CONNECTING,
-                        PeerConnectionState.CONNECTED)
-                })
-            }
-            val messages = combine(app.messages.observeStoredMessages(), app.sessions.current, app.trustReady) { stored, session, trusted ->
-                stored.filter { !it.isLocalOrigin || it.message.originId == session?.user?.id }
-                    .map { it.copy(isLocalOrigin = it.message.originId == session?.user?.id,
-                        verificationStatus = if (trusted) it.verificationStatus else "UNVERIFIED") }
-            }
-            return HomeViewModel(messages, connection) as T
-        }
-    }
 }

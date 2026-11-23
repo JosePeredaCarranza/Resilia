@@ -88,3 +88,12 @@ class MobileSyncUpdate(Base):
     __tablename__ = "mobile_sync_updates"
     sequence: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     message_id: Mapped[str] = mapped_column(ForeignKey("received_messages.id"), unique=True)
+
+
+class MobileSentMessage(Base):
+    __tablename__ = "mobile_sent_messages"
+    __table_args__ = (Index("ix_mobile_sent_owner_sequence", "owner_id", "sequence"),)
+    sequence: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    message_id: Mapped[str] = mapped_column(ForeignKey("received_messages.id"), unique=True)
+    receipt_id: Mapped[str] = mapped_column(ForeignKey("message_receptions.receipt_id"))

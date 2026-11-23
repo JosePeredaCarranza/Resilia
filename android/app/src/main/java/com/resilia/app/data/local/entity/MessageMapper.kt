@@ -8,7 +8,6 @@ import com.resilia.app.core.protocol.model.ResiliaPacket
 import com.resilia.app.core.protocol.model.TransitMetadata
 import com.resilia.app.core.protocol.serialization.ResiliaJson
 import com.resilia.app.data.local.hash.MessageContentHasher
-import com.resilia.app.data.local.model.InventoryItemSummary
 import com.resilia.app.data.local.model.LocalMessageStatus
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
@@ -74,14 +73,6 @@ object MessageMapper {
         return ResiliaPacket(
             message = message,
             transit = TransitMetadata(hopCount = entity.minHopCount)
-        )
-    }
-
-    fun toInventorySummary(entity: MessageEntity): InventoryItemSummary {
-        return InventoryItemSummary(
-            id = entity.id,
-            contentHash = entity.contentHash,
-            priority = MessagePriority.valueOf(entity.priority)
         )
     }
 
