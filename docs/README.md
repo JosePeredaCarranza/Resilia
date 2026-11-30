@@ -2,6 +2,7 @@
 
 ## Planificación y seguimiento
 
+- [Product Backlog de RESILIA](product-backlog.md).
 - [Plan de cierre e integración: pendientes y correcciones por autor](plan-cierre-proyecto.md).
 - [Reglas vigentes de colaboración y mantenibilidad](../README.md#flujo-de-trabajo).
 
