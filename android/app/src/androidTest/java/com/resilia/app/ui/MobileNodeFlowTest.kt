@@ -52,7 +52,7 @@ class MobileNodeFlowTest {
         compose.onAllNodes(hasSetTextAction())[1].performImeAction()
         waitHome()
         compose.onNodeWithText("SOS").performClick()
-        compose.onNodeWithText("ENVIAR SOS AHORA", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("ENVIAR SOS AHORA").assertIsDisplayed().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Alerta SOS guardada").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Cerrar y volver al inicio").performScrollTo().performClick()
         compose.onNodeWithText("REPORTAR MI ESTADO").performClick()

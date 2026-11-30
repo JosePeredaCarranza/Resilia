@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,8 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,69 +37,6 @@ internal fun SosPanel(content: @Composable ColumnScope.() -> Unit) {
         border = BorderStroke(1.dp, SosColors.Border),
         content = content,
     )
-}
-
-@Composable
-internal fun TarjetaIncidenteItem(
-    icono: String,
-    titulo: String,
-    seleccionado: Boolean,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val colorFondo = if (seleccionado) SosColors.SelectedPanel else SosColors.Panel
-    val colorBorde = if (seleccionado) SosColors.DangerText else SosColors.Border
-    Card(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.height(84.dp).semantics { selected = seleccionado },
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = colorFondo),
-        border = BorderStroke(if (seleccionado) 1.8.dp else 1.dp, colorBorde),
-    ) {
-        Box(Modifier.fillMaxSize().padding(12.dp)) {
-            if (seleccionado) {
-                Box(
-                    modifier = Modifier.size(20.dp).clip(CircleShape).background(SosColors.Primary).align(Alignment.TopEnd),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("✓", color = SosColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-                Text(icono, fontSize = 20.sp)
-                Spacer(Modifier.width(8.dp))
-                Text(titulo, color = SosColors.Text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun BotonOpcionRapida(
-    texto: String,
-    seleccionado: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
-    val fondo = if (seleccionado) SosColors.Primary else SosColors.Panel
-    Card(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = fondo),
-        border = BorderStroke(1.dp, if (seleccionado) SosColors.DangerText else SosColors.Border),
-        modifier = Modifier.semantics { selected = seleccionado },
-    ) {
-        Text(
-            text = texto,
-            color = if (seleccionado) SosColors.OnPrimary else SosColors.Text,
-            fontSize = 13.sp,
-            fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-        )
-    }
 }
 
 @Composable
