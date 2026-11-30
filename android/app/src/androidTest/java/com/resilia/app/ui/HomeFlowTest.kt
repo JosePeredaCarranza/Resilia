@@ -115,7 +115,7 @@ class HomeFlowTest {
         val reference = "Aula 204 · ${UUID.randomUUID()}"
         compose.onNodeWithText("SOS").performClick()
         compose.onNodeWithText("Solicita ayuda urgente").assertHasNoClickAction()
-        compose.onNodeWithText("Creemos que te encuentras aquí").assertHasNoClickAction()
+        compose.onNodeWithText("Ubicación no identificada").assertHasNoClickAction()
         compose.onNodeWithText("Persona\natrapada").performScrollTo().assertIsNotSelected().performClick().assertIsSelected()
         val field = compose.onNode(hasSetTextAction())
         field.performScrollTo().performClick().performTextInput(reference)
@@ -123,7 +123,7 @@ class HomeFlowTest {
         compose.onNodeWithText("Pedir SOS").performTouchInput { click() }
         field.assertIsNotFocused()
 
-        compose.onNodeWithText("ENVIAR SOS AHORA", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("ENVIAR SOS AHORA").assertIsDisplayed().performClick()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("Alerta SOS guardada").fetchSemanticsNodes().isNotEmpty()
         }
