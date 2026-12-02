@@ -1,6 +1,7 @@
 package com.resilia.app.data.local.dao
 
 import androidx.room.Dao
+import androidx.room.ColumnInfo
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -15,11 +16,27 @@ interface IntegrationDao {
     @Query("SELECT * FROM messages ORDER BY priority_rank, created_at, id")
     suspend fun allMessages(): List<MessageEntity>
 
-    @Query("SELECT * FROM messages WHERE origin_id = :owner AND ack_node = 1 AND ack_central = 0 AND id > :after ORDER BY id LIMIT 50")
-    suspend fun pendingReceipts(owner: String, after: String): List<MessageEntity>
+    @Query("SELECT * FROM messages WHERE signature_json IS NOT NULL AND id > :after ORDER BY id LIMIT 100")
+    suspend fun signedMessages(after: String): List<MessageEntity>
 
-    @Query("SELECT id FROM messages ORDER BY id")
-    fun observeIds(): Flow<List<String>>
+    @Query("""
+        SELECT id, type, priority, content_hash, expires_at, min_hop_count, max_hops, received_from
+        FROM messages WHERE verification_status != 'INVALID_SIGNATURE' AND min_hop_count < max_hops
+        ORDER BY created_at DESC, id
+    """)
+    suspend fun relayCandidates(): List<RelayCandidate>
+
+    @Query("SELECT id FROM messages WHERE origin_id = :owner AND ack_node = 1 AND ack_central = 0 AND id > :after ORDER BY id LIMIT 50")
+    suspend fun pendingReceipts(owner: String, after: String): List<String>
+
+    @Query("SELECT value FROM message_revision WHERE id = 1")
+    fun observeMessageRevision(): Flow<Long?>
+
+    @Query("SELECT value FROM message_revision WHERE id = 1")
+    suspend fun messageRevision(): Long?
+
+    @Query("SELECT receipt_value FROM message_revision WHERE id = 1")
+    suspend fun receiptRevision(): Long?
 
     @Query("UPDATE messages SET received_from = NULL WHERE id = :id AND received_from IS NOT NULL")
     suspend fun markOwnMessage(id: String)
@@ -48,11 +65,19 @@ interface IntegrationDao {
     @Query("UPDATE messages SET signature_json = :signature, verification_status = :status WHERE id = :id")
     suspend fun setVerifiedSignature(id: String, signature: String, status: String)
 
-    @Query("SELECT * FROM messages WHERE type = 'DELIVERY_RECEIPT' AND payload_json LIKE '%' || :id || '%'")
+    @Query("SELECT * FROM messages WHERE receipt_target_id = :id AND type = 'DELIVERY_RECEIPT'")
     suspend fun receiptsFor(id: String): List<MessageEntity>
 
     @Query("SELECT m.* FROM messages m LEFT JOIN sync_attempts s ON s.message_id = m.id AND s.destination = :destination WHERE m.ack_node = 0 AND (m.received_from IS NULL OR m.received_from != :destination) AND m.expires_at > :nowIso AND m.local_status != 'REJECTED' AND (s.message_id IS NULL OR (s.rejected = 0 AND s.retry_at <= :nowMillis)) ORDER BY m.priority_rank, m.created_at, m.id LIMIT 50")
     suspend fun pendingForNode(destination: String, nowIso: String, nowMillis: Long): List<MessageEntity>
+
+    @Query("""
+        SELECT MIN(s.retry_at) FROM sync_attempts s JOIN messages m ON m.id = s.message_id
+        WHERE s.destination = :destination AND s.rejected = 0 AND m.ack_node = 0
+        AND (m.received_from IS NULL OR m.received_from != :destination)
+        AND m.expires_at > :nowIso AND m.local_status != 'REJECTED'
+    """)
+    suspend fun nextNodeRetryAt(destination: String, nowIso: String): Long?
 
     @Query("SELECT * FROM sync_attempts WHERE message_id = :id AND destination = :destination")
     suspend fun attempt(id: String, destination: String): SyncAttempt?
@@ -72,3 +97,14 @@ interface IntegrationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveSyncState(value: SyncState)
 }
+
+data class RelayCandidate(
+    val id: String,
+    val type: String,
+    val priority: String,
+    @ColumnInfo(name = "content_hash") val contentHash: String,
+    @ColumnInfo(name = "expires_at") val expiresAt: String,
+    @ColumnInfo(name = "min_hop_count") val hopCount: Int,
+    @ColumnInfo(name = "max_hops") val maxHops: Int,
+    @ColumnInfo(name = "received_from") val receivedFrom: String?,
+)

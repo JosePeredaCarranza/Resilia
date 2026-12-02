@@ -7,6 +7,7 @@ plugins {
 
 val authBaseUrl = providers.gradleProperty("resiliaAuthBaseUrl").orNull
     ?: "http://127.0.0.1:8000/"
+val optimizeDebug = providers.gradleProperty("resiliaOptimizeDebug").map(String::toBoolean).orElse(false)
 
 android {
     namespace = "com.resilia.app"
@@ -28,9 +29,18 @@ android {
     buildTypes {
         debug {
             manifestPlaceholders["usesCleartextTraffic"] = "true"
+            if (optimizeDebug.get()) {
+                isDebuggable = false
+                isMinifyEnabled = true
+                isShrinkResources = true
+                proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            }
         }
         release {
             manifestPlaceholders["usesCleartextTraffic"] = "false"
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
@@ -49,6 +59,14 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("resilia.apk")
+        }
     }
 }
 

@@ -33,7 +33,8 @@ internal fun SosLocationCard(
     permissionHint: Boolean,
     locationEnabled: Boolean,
     onRefresh: (() -> Unit)?,
-    narrow: Boolean,
+    narrow: Boolean = false,
+    locationServiceOff: Boolean = false,
 ) {
     val position = state.position.takeIf { locationEnabled }
     val reference = position?.reference
@@ -45,8 +46,9 @@ internal fun SosLocationCard(
     val detail = when {
         reference != null -> reference
         position != null -> "No pudimos asociar tu ubicación con un lugar del campus. Agrega una referencia."
+        locationServiceOff -> "Activa la ubicación del teléfono o escribe una referencia."
         state.isFindingPosition -> "Buscando una referencia del campus."
-        permissionHint -> "Permite el acceso a la ubicación en los ajustes de Android o escribe una referencia."
+        permissionHint -> "Permite la ubicación precisa en los ajustes de Android o escribe una referencia."
         locationEnabled -> "No se obtuvo una ubicación. Puedes escribir una referencia."
         else -> "Indica un lugar o referencia del campus."
     }
@@ -60,7 +62,12 @@ internal fun SosLocationCard(
     Column(verticalArrangement = Arrangement.spacedBy(if (narrow) 11.dp else 9.dp)) {
         SosFormHeading("Ubicación") {
             if (onRefresh != null && !state.isFindingPosition) {
-                val label = if (locationEnabled) "Actualizar" else "Usar mi ubicación"
+                val label = when {
+                    locationServiceOff -> "Activar ubicación"
+                    permissionHint && !locationEnabled -> "Abrir ajustes de permisos"
+                    locationEnabled -> "Actualizar"
+                    else -> "Usar mi ubicación"
+                }
                 val color = if (state.isSubmitting) ResiliaColors.Muted else yellow
                 Row(
                     modifier = Modifier.heightIn(min = 22.dp).clickable(

@@ -13,6 +13,7 @@ import com.resilia.app.domain.creation.GeoCoordinates
 import com.resilia.app.domain.creation.LocalCreationRequest
 import com.resilia.app.domain.creation.LocalCreationResult
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
@@ -100,6 +101,14 @@ class CreateLocalMessageUseCaseTest {
         var savedEntity: MessageEntity? = null
 
         override fun observeAllMessages(): Flow<List<MessageEntity>> = flowOf(listOfNotNull(savedEntity))
+        override fun observeById(id: String) = observeAllMessages().map { rows -> rows.firstOrNull { it.id == id } }
+        override fun observeVisibleMessages(owner: String) = observeAllMessages().map { rows ->
+            rows.filter { it.originId == owner || it.receivedFrom != null }
+        }
+        override fun observeIncomingEmergencyIds(owner: String) = observeAllMessages().map { rows ->
+            rows.filter { it.receivedFrom != null && it.originId != owner && it.type in setOf("NOTICE", "SOS", "INCIDENT") }
+                .map { it.id }
+        }
         override suspend fun getById(id: String): MessageEntity? = savedEntity?.takeIf { it.id == id }
         override suspend fun insertMessageIfAbsent(message: MessageEntity): Long {
             savedEntity = message

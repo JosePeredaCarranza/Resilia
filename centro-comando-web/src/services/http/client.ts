@@ -59,9 +59,10 @@ export class HttpClient {
     }
     const timeout = AbortSignal.timeout(this.timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+    const { fetcher } = this;
     try {
       signal.throwIfAborted();
-      const response = await this.fetcher(url, {
+      const response = await fetcher(url, {
         method: options.method ?? 'GET', headers, signal,
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
         credentials: 'omit', cache: 'no-store', redirect: 'error',

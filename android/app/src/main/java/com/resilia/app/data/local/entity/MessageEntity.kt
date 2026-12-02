@@ -11,7 +11,10 @@ import androidx.room.PrimaryKey
         Index(value = ["id"], unique = true),
         Index(value = ["local_status", "priority_rank", "created_at"]),
         Index(value = ["expires_at"]),
-        Index(value = ["ack_node", "ack_central"])
+        Index(value = ["ack_node", "ack_central"]),
+        Index(value = ["ack_node", "priority_rank", "created_at", "id"]),
+        Index(value = ["origin_id", "ack_node", "ack_central", "id"]),
+        Index(value = ["receipt_target_id"]),
     ]
 )
 data class MessageEntity(
@@ -75,4 +78,6 @@ data class MessageEntity(
 
     @ColumnInfo(name = "verification_status", defaultValue = "'UNVERIFIED'")
     val verificationStatus: String = "UNVERIFIED",
+    @ColumnInfo(name = "receipt_target_id")
+    val receiptTargetId: String? = null,
 )

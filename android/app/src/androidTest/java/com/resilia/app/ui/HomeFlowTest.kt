@@ -10,7 +10,6 @@ import com.resilia.app.MainActivity
 import com.resilia.app.ResiliaApplication
 import com.resilia.app.core.protocol.model.*
 import com.resilia.app.data.local.ResiliaDatabase
-import com.resilia.app.data.auth.AndroidSessionStore
 import com.resilia.app.ui.theme.ResiliaColors
 import java.io.File
 import java.time.Instant
@@ -35,10 +34,9 @@ class HomeFlowTest {
     fun cleanUp() {
         server.shutdown()
         runBlocking {
-            val store = AndroidSessionStore(compose.activity)
-            val state = store.read()
-            if (state.session?.access_token == "test-session") {
-                store.write(state.copy(session = null))
+            val sessions = (compose.activity.application as ResiliaApplication).sessions
+            if (sessions.current.value?.access_token == "test-session") {
+                sessions.logout()
             }
         }
         // Eliminar solo los registros creados por esta prueba, nunca datos del usuario.
@@ -115,7 +113,7 @@ class HomeFlowTest {
         val reference = "Aula 204 · ${UUID.randomUUID()}"
         compose.onNodeWithText("SOS").performClick()
         compose.onNodeWithText("Solicita ayuda urgente").assertHasNoClickAction()
-        compose.onNodeWithText("Ubicación no identificada").assertHasNoClickAction()
+        compose.onNodeWithText("Ubicación").assertHasNoClickAction()
         compose.onNodeWithText("Persona\natrapada").performScrollTo().assertIsNotSelected().performClick().assertIsSelected()
         val field = compose.onNode(hasSetTextAction())
         field.performScrollTo().performClick().performTextInput(reference)
@@ -123,7 +121,7 @@ class HomeFlowTest {
         compose.onNodeWithText("Pedir SOS").performTouchInput { click() }
         field.assertIsNotFocused()
 
-        compose.onNodeWithText("ENVIAR SOS AHORA").assertIsDisplayed().performClick()
+        compose.onNodeWithText("ENVIAR SOS AHORA", substring = true).performScrollTo().performClick()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("Alerta SOS guardada").fetchSemanticsNodes().isNotEmpty()
         }

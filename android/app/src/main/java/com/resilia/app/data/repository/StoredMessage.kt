@@ -2,6 +2,7 @@ package com.resilia.app.data.repository
 
 import com.resilia.app.core.protocol.model.ResiliaMessage
 import com.resilia.app.data.local.model.LocalMessageStatus
+import java.time.Instant
 
 data class StoredMessage(
     val message: ResiliaMessage,
@@ -13,6 +14,9 @@ data class StoredMessage(
     val acknowledgedByCentral: Boolean,
     val verificationStatus: String = "UNVERIFIED",
 ) {
+    internal val createdAt by lazy(LazyThreadSafetyMode.PUBLICATION) { Instant.parse(message.createdAt) }
+    internal val expiresAt by lazy(LazyThreadSafetyMode.PUBLICATION) { Instant.parse(message.expiresAt) }
+
     internal fun isVisibleTo(accountId: String?): Boolean =
         !isLocalOrigin || message.originId == accountId
 }

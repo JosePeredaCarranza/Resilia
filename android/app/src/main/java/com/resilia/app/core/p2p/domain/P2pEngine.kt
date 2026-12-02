@@ -13,9 +13,11 @@ import com.resilia.app.core.p2p.model.UpdateFrame
 import com.resilia.app.core.p2p.port.MessageStore
 import com.resilia.app.core.p2p.port.P2pTransport
 import com.resilia.app.core.protocol.model.ResiliaMessageType
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 class P2pEngine(
     private val localSenderId: String,
@@ -26,11 +28,12 @@ class P2pEngine(
     propagationPolicy: PropagationPolicy,
     receiveMessageUseCase: ReceiveMessageUseCase,
     private val frameCodec: P2pFrameCodec = P2pFrameCodec(),
+    private val announceReceiptsOnReceive: Boolean = true,
     private val sessionIdFactory: () -> String = { UUID.randomUUID().toString() }
 ) {
-    private val sessions = mutableMapOf<String, PeerSession>()
+    private val sessions = ConcurrentHashMap<String, PeerSession>()
     private val earlyHellos = mutableMapOf<String, P2pEnvelope>()
-    private val events = Mutex()
+    private val events = PeerEventLanes()
     private val inventory = PeerInventoryExchange(
         messageStore, inventoryPlanner, propagationPolicy, ::send
     )
@@ -43,75 +46,97 @@ class P2pEngine(
     }
 
     suspend fun onConnected(peerId: String) {
-        events.withLock {
-            if (peerId in sessions) return
+        val receivedReceipt = events.run(peerId) {
+            if (sessions.containsKey(peerId)) return@run false
 
             val session = PeerSession(peerId, sessionIdFactory())
             sessions[peerId] = session
             session.localHelloSent = sendHello(session)
 
-            earlyHellos.remove(peerId)?.let { handleFrame(peerId, it) }
+            val earlyHello = synchronized(earlyHellos) { earlyHellos.remove(peerId) }
+            earlyHello?.let { handleFrame(peerId, it) } == true
         }
+        if (receivedReceipt && announceReceiptsOnReceive) announceReceiptsToPeers()
     }
 
     suspend fun onBytes(peerId: String, bytes: ByteArray) {
-        events.withLock {
-            val envelope = frameCodec.decodeOrNull(bytes) ?: return
-            handleFrame(peerId, envelope)
-        }
+        val envelope = frameCodec.decodeOrNull(bytes) ?: return
+        onFrame(peerId, envelope)
+    }
+
+    internal suspend fun onJson(peerId: String, json: JsonObject) {
+        val envelope = frameCodec.decodeObjectOrNull(json) ?: return
+        onFrame(peerId, envelope)
     }
 
     suspend fun onFrame(peerId: String, envelope: P2pEnvelope) {
-        events.withLock {
-            handleFrame(peerId, envelope)
-        }
+        val receivedReceipt = events.run(peerId) { handleFrame(peerId, envelope) }
+        if (receivedReceipt && announceReceiptsOnReceive) announceReceiptsToPeers()
     }
 
     suspend fun onDisconnected(peerId: String) {
-        events.withLock {
+        events.run(peerId) {
             removeSession(peerId)
         }
     }
 
     suspend fun retryPending(peerId: String) {
-        events.withLock {
-            val session = sessions[peerId]?.takeIf { it.helloCompleted } ?: return
-            delivery.retryPending(session)
+        events.run(peerId) {
+            val session = sessions[peerId]?.takeIf { it.helloCompleted } ?: return@run
+            delivery.retryPending(session, retrySubmitted = true)
         }
     }
 
     suspend fun announceReceipts(peerId: String) {
-        events.withLock {
-            val session = sessions[peerId]?.takeIf { it.exchangeReady } ?: return
+        events.run(peerId) {
+            val session = sessions[peerId]?.takeIf { it.exchangeReady } ?: return@run
             inventory.sendUpdate(session)
         }
     }
 
-    /** Incluye mensajes creados después del primer intercambio sin recrear conexiones. */
-    suspend fun refreshPeer(peerId: String) {
-        events.withLock {
-            val session = sessions[peerId] ?: return
-            session.localHelloSent = sendHello(session)
-            if (!session.helloCompleted) {
-                return
-            }
-            delivery.retryPending(session)
+    internal suspend fun announceInventory(peerId: String) {
+        events.run(peerId) {
+            val session = sessions[peerId]?.takeIf { it.helloCompleted } ?: return@run
             inventory.sendInventory(session)
         }
     }
 
-    private suspend fun handleFrame(peerId: String, envelope: P2pEnvelope) {
-        if (envelope.protocolVersion != SUPPORTED_PROTOCOL_VERSION) return
+    internal suspend fun recoverPeer(peerId: String, failedIds: Set<String>) {
+        events.run(peerId) {
+            val session = sessions[peerId] ?: return@run
+            session.submittedIds.removeAll(failedIds)
+            if (!session.localHelloSent) session.localHelloSent = sendHello(session)
+            if (!session.helloCompleted) return@run
+            delivery.retryPending(session)
+            if (session.inventoryInProgress) inventory.sendInventory(session)
+        }
+    }
+
+    /** Reintenta el saludo y los envíos pendientes de un par conectado. */
+    suspend fun refreshPeer(peerId: String) {
+        events.run(peerId) {
+            val session = sessions[peerId] ?: return@run
+            session.localHelloSent = sendHello(session)
+            if (!session.helloCompleted) {
+                return@run
+            }
+            inventory.sendInventory(session, heartbeat = true)
+            delivery.retryPending(session, retrySubmitted = true)
+        }
+    }
+
+    private suspend fun handleFrame(peerId: String, envelope: P2pEnvelope): Boolean {
+        if (envelope.protocolVersion != SUPPORTED_PROTOCOL_VERSION) return false
 
         val frame = envelope.frame
         val session = sessions[peerId]
         if (session == null) {
-            if (frame is HelloFrame &&
-                (peerId in earlyHellos || earlyHellos.size < MAX_EARLY_HELLOS)
-            ) {
-                earlyHellos[peerId] = envelope
+            if (frame is HelloFrame) {
+                synchronized(earlyHellos) {
+                    if (peerId in earlyHellos || earlyHellos.size < MAX_EARLY_HELLOS) earlyHellos[peerId] = envelope
+                }
             }
-            return
+            return false
         }
 
         if (frame !is HelloFrame) {
@@ -119,47 +144,52 @@ class P2pEngine(
                 if (session.beforeHello.size < MAX_PRE_HELLO_FRAMES) {
                     session.beforeHello.add(envelope)
                 }
-                return
+                return false
             }
-            if (!session.matches(envelope.sessionId, envelope.senderId)) return
+            if (!session.matches(envelope.sessionId, envelope.senderId)) return false
         }
 
         when (frame) {
-            is HelloFrame -> handleHello(session, envelope, frame)
+            is HelloFrame -> return handleHello(session, envelope, frame)
             is InventoryFrame -> handleInventory(session, frame)
             is DiffFrame -> delivery.sendRequested(session, inventory.requestedPackets(session, frame))
-            is TransferFrame -> handleTransfer(session, frame)
+            is TransferFrame -> return delivery.receiveTransfer(session, frame) == ReceiveResult.Accepted &&
+                frame.packet.message.type == ResiliaMessageType.DELIVERY_RECEIPT
             is AckFrame -> delivery.handleAck(session, frame)
             is UpdateFrame -> inventory.handleUpdate(session, frame)
         }
+        return false
     }
 
     private suspend fun handleHello(
         session: PeerSession,
         envelope: P2pEnvelope,
         frame: HelloFrame
-    ) {
-        if (SUPPORTED_PROTOCOL_VERSION !in frame.supportedVersions) return
+    ): Boolean {
+        if (SUPPORTED_PROTOCOL_VERSION !in frame.supportedVersions) return false
 
-        val wasReady = session.helloCompleted
-        if (!session.acceptHello(envelope.sessionId, envelope.senderId)) return
+        val wasReady = session.matches(envelope.sessionId, envelope.senderId)
+        if (!session.acceptHello(envelope.sessionId, envelope.senderId) &&
+            !session.recoverRemoteSession(envelope.sessionId, envelope.senderId)) return false
 
         if (!session.localHelloSent) {
             session.localHelloSent = sendHello(session)
         }
 
-        if (wasReady) return
+        if (wasReady) return false
 
         inventory.sendInventory(session)
+        var receivedReceipt = false
         while (session.beforeHello.isNotEmpty()) {
-            handleFrame(session.peerId, session.beforeHello.removeFirst())
+            if (handleFrame(session.peerId, session.beforeHello.removeFirst())) receivedReceipt = true
         }
+        return receivedReceipt
     }
 
     private suspend fun handleInventory(session: PeerSession, frame: InventoryFrame) {
         when (inventory.receivePage(session, frame)) {
             PeerInventoryExchange.Progress.WAITING -> Unit
-            PeerInventoryExchange.Progress.INVALID -> removeSession(session.peerId)
+            PeerInventoryExchange.Progress.INVALID -> session.inventoryCompleted = false
             PeerInventoryExchange.Progress.COMPLETE -> {
                 delivery.retryPending(session)
                 inventory.sendUpdate(session)
@@ -167,20 +197,13 @@ class P2pEngine(
         }
     }
 
-    private suspend fun handleTransfer(session: PeerSession, frame: TransferFrame) {
-        val result = delivery.receiveTransfer(session, frame)
-        if (result == ReceiveResult.Accepted &&
-            frame.packet.message.type == ResiliaMessageType.DELIVERY_RECEIPT
-        ) {
-            for (readySession in sessions.values.filter { it.exchangeReady }) {
-                inventory.sendUpdate(readySession)
-            }
-        }
+    private suspend fun announceReceiptsToPeers() = coroutineScope {
+        sessions.keys.toList().forEach { peerId -> launch { announceReceipts(peerId) } }
     }
 
     private fun removeSession(peerId: String) {
         sessions.remove(peerId)
-        earlyHellos.remove(peerId)
+        synchronized(earlyHellos) { earlyHellos.remove(peerId) }
     }
 
     private suspend fun sendHello(session: PeerSession): Boolean =

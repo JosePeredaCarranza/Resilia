@@ -12,6 +12,16 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 class NetworkMonitor(context: Context) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
 
+    val activeNetwork = callbackFlow {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { trySend(network) }
+            override fun onLost(network: Network) { trySend(connectivity.activeNetwork) }
+        }
+        connectivity.registerDefaultNetworkCallback(callback)
+        trySend(connectivity.activeNetwork)
+        awaitClose { connectivity.unregisterNetworkCallback(callback) }
+    }.distinctUntilChanged()
+
     val changes = callbackFlow {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { trySend(Unit) }

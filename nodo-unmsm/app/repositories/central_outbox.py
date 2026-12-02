@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..database import insert_for
@@ -17,12 +17,17 @@ def utc_string(timestamp: int) -> str:
     return datetime.fromtimestamp(timestamp, UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def enqueue(db: Session, message_id: str, hop_count: int, accepted_at: str) -> None:
-    db.execute(insert_for(db, CentralOutbox).values(
-        message_id=message_id, min_hop_count=hop_count, enqueued_at=accepted_at,
-    ).on_conflict_do_update(
+def enqueue_batch(db: Session, minimum_hops: dict[str, int], accepted_at: str) -> None:
+    if not minimum_hops:
+        return
+    statement = insert_for(db, CentralOutbox).values([
+        dict(message_id=message_id, min_hop_count=minimum_hops[message_id], enqueued_at=accepted_at)
+        for message_id in sorted(minimum_hops)
+    ])
+    db.execute(statement.on_conflict_do_update(
         index_elements=[CentralOutbox.message_id],
-        set_={"min_hop_count": case((CentralOutbox.min_hop_count > hop_count, hop_count), else_=CentralOutbox.min_hop_count)},
+        set_={"min_hop_count": statement.excluded.min_hop_count},
+        where=CentralOutbox.min_hop_count > statement.excluded.min_hop_count,
     ))
 
 
@@ -32,7 +37,8 @@ def backfill(db: Session) -> None:
         ReceivedMessage.id, func.min(MessageReception.hop_count), func.min(MessageReception.accepted_at),
     ).join(MessageReception, MessageReception.message_id == ReceivedMessage.id)
     source = source.outerjoin(CentralOutbox, CentralOutbox.message_id == ReceivedMessage.id)
-    source = source.where(CentralOutbox.message_id.is_(None)).group_by(ReceivedMessage.id)
+    source = (source.where(CentralOutbox.message_id.is_(None))
+        .group_by(ReceivedMessage.id).order_by(ReceivedMessage.id))
     db.execute(insert_for(db, CentralOutbox).from_select(
         ["message_id", "min_hop_count", "enqueued_at"], source,
     ).on_conflict_do_nothing(index_elements=[CentralOutbox.message_id]))
@@ -63,23 +69,33 @@ def claim_batch(db: Session, now: int) -> ClaimedBatch:
     )
     query = select(CentralOutbox.message_id).join(ReceivedMessage).where(*eligible)
     query = query.order_by(ReceivedMessage.message["priority"].as_string(), CentralOutbox.enqueued_at, CentralOutbox.message_id)
-    candidates = db.scalars(query.limit(50)).all()
-    messages = []
-    for message_id in candidates:
-        claimed = db.execute(update(CentralOutbox).where(CentralOutbox.message_id == message_id, *eligible).values(
-            lease_token=batch_id, lease_until=now + LEASE_SECONDS, attempts=CentralOutbox.attempts + 1,
-        ).returning(CentralOutbox.min_hop_count, CentralOutbox.attempts)).first()
-        if claimed is not None:
-            message = db.get(ReceivedMessage, message_id).message
-            messages.append(ClaimedMessage(message_id, {"message": message, "transit": {"hop_count": claimed[0]}}, claimed[1]))
-    return ClaimedBatch(batch_id, messages)
+    candidates = db.scalars(query.limit(50).with_for_update(of=CentralOutbox, skip_locked=True)).all()
+    if not candidates:
+        return ClaimedBatch(batch_id, [])
+    claimed_hops = {
+        message_id: (hops, attempts)
+        for message_id, hops, attempts in db.execute(update(CentralOutbox)
+            .where(CentralOutbox.message_id.in_(candidates), *eligible)
+            .values(lease_token=batch_id, lease_until=now + LEASE_SECONDS, attempts=CentralOutbox.attempts + 1)
+            .returning(CentralOutbox.message_id, CentralOutbox.min_hop_count, CentralOutbox.attempts))
+    }
+    if not claimed_hops:
+        return ClaimedBatch(batch_id, [])
+    messages = dict(db.execute(select(ReceivedMessage.id, ReceivedMessage.message)
+        .where(ReceivedMessage.id.in_(claimed_hops))).all())
+    return ClaimedBatch(batch_id, [
+        ClaimedMessage(key, {"message": messages[key], "transit": {"hop_count": claimed_hops[key][0]}}, claimed_hops[key][1])
+        for key in candidates if key in claimed_hops
+    ])
 
 
 def reject_expired(db: Session, now: int) -> int:
-    expired = select(ReceivedMessage.id).where(ReceivedMessage.message["expires_at"].as_string() <= utc_string(now))
-    result = db.execute(update(CentralOutbox).where(
-        CentralOutbox.state == "PENDING", CentralOutbox.lease_until <= now, CentralOutbox.message_id.in_(expired),
-    ).values(state="REJECTED", last_error="EXPIRED", lease_token=None, lease_until=0))
+    expired = select(CentralOutbox.message_id).join(ReceivedMessage).where(
+        CentralOutbox.state == "PENDING", CentralOutbox.lease_until <= now,
+        ReceivedMessage.message["expires_at"].as_string() <= utc_string(now),
+    ).order_by(CentralOutbox.message_id).with_for_update(of=CentralOutbox, skip_locked=True)
+    result = db.execute(update(CentralOutbox).where(CentralOutbox.message_id.in_(expired))
+        .values(state="REJECTED", last_error="EXPIRED", lease_token=None, lease_until=0))
     return result.rowcount
 
 

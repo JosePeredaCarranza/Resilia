@@ -9,11 +9,13 @@ import com.resilia.app.domain.creation.CreateLocalMessageUseCase
 import com.resilia.app.domain.creation.LocalCreationRequest
 import com.resilia.app.domain.creation.LocalCreationResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -41,10 +43,11 @@ data class SosUiState(
     val isFindingPosition: Boolean = false,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SosViewModel(
     private val createLocalMessageUseCase: CreateLocalMessageUseCase? = null,
     private val messageRepository: MessageRepository? = null,
-    private val findPosition: (suspend (waitMillis: Long) -> SosPosition?)? = null,
+    private val findPosition: (suspend (waitMillis: Long, refresh: Boolean) -> SosPosition?)? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SosUiState())
@@ -58,8 +61,8 @@ class SosViewModel(
     init {
         if (messageRepository != null) viewModelScope.launch {
             val displayedId = state.map { it.codigoSeguimiento }.distinctUntilChanged()
-            combine(messageRepository.observeStoredMessages(), displayedId) { messages, id ->
-                messages.firstOrNull { it.message.id == id }
+            displayedId.flatMapLatest { id ->
+                if (id.isBlank()) flowOf(null) else messageRepository.observeStoredMessage(id)
             }.collect { stored ->
                 _state.update { current ->
                     if (stored != null && stored.message.id == current.codigoSeguimiento && stored.isVisibleTo(accountId)) {
@@ -80,20 +83,29 @@ class SosViewModel(
         _state.value = SosUiState()
     }
 
-    fun updateLocation(allowed: Boolean) {
+    fun updateLocation(allowed: Boolean, refresh: Boolean = false) {
         positionSearch?.cancel()
         val search = allowed && findPosition != null
         _state.update { it.copy(position = null, isFindingPosition = search) }
         if (!search) return
+        val waitMillis = if (refresh) REFRESH_LOCATION_WAIT_MILLIS else PREVIEW_LOCATION_WAIT_MILLIS
         positionSearch = viewModelScope.launch {
-            val position = locatePosition(PREVIEW_LOCATION_WAIT_MILLIS)
+            val position = locatePosition(
+                waitMillis,
+                timeoutMillis = waitMillis + 500,
+                refresh = refresh,
+            )
             _state.update { it.copy(position = position, isFindingPosition = false) }
         }
     }
 
-    private suspend fun locatePosition(waitMillis: Long): SosPosition? {
+    private suspend fun locatePosition(
+        waitMillis: Long,
+        timeoutMillis: Long = waitMillis,
+        refresh: Boolean = false,
+    ): SosPosition? {
         return try {
-            withTimeoutOrNull(waitMillis + 500) { findPosition?.invoke(waitMillis) }
+            withTimeoutOrNull(timeoutMillis) { findPosition?.invoke(waitMillis, refresh) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -154,10 +166,15 @@ class SosViewModel(
             return
         }
 
-        positionSearch?.cancel()
+        val currentSearch = positionSearch?.takeIf { it.isActive }
         _state.update { it.copy(isSubmitting = true, isFindingPosition = false, errorMessage = null) }
         submission = viewModelScope.launch {
-            val position = locatePosition(SUBMIT_LOCATION_WAIT_MILLIS)
+            val position = if (currentSearch == null) locatePosition(SUBMIT_LOCATION_WAIT_MILLIS)
+                else withTimeoutOrNull(SUBMIT_LOCATION_WAIT_MILLIS) {
+                    currentSearch.join()
+                    _state.value.position
+                }
+            currentSearch?.cancel()
 
             val request = LocalCreationRequest.Sos(
                 description = descripcionConsolidada,
@@ -258,7 +275,8 @@ class SosViewModel(
 
     private companion object {
         const val PREVIEW_LOCATION_WAIT_MILLIS = 20_000L
-        const val SUBMIT_LOCATION_WAIT_MILLIS = 2_000L
+        const val REFRESH_LOCATION_WAIT_MILLIS = 30_000L
+        const val SUBMIT_LOCATION_WAIT_MILLIS = 1_000L
     }
 }
 

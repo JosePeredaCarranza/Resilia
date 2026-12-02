@@ -13,6 +13,7 @@ import com.resilia.app.data.local.model.AckScope
 import com.resilia.app.data.local.model.DeduplicationResult
 import com.resilia.app.data.repository.MessageRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
@@ -180,6 +181,14 @@ class MessageRepositoryTest {
         override suspend fun getById(id: String): MessageEntity? = messages[id]
 
         override fun observeAllMessages(): Flow<List<MessageEntity>> = flow
+        override fun observeById(id: String) = observeAllMessages().map { rows -> rows.firstOrNull { it.id == id } }
+        override fun observeVisibleMessages(owner: String) = observeAllMessages().map { rows ->
+            rows.filter { it.originId == owner || it.receivedFrom != null }
+        }
+        override fun observeIncomingEmergencyIds(owner: String) = observeAllMessages().map { rows ->
+            rows.filter { it.receivedFrom != null && it.originId != owner && it.type in setOf("NOTICE", "SOS", "INCIDENT") }
+                .map { it.id }
+        }
 
         override suspend fun getRelayableInventoryPage(
             nowIso: String,

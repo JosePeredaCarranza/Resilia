@@ -11,7 +11,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -23,13 +22,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.resilia.app.R
 import com.resilia.app.core.protocol.model.ResiliaMessageType
 import com.resilia.app.ui.components.AppText
+import com.resilia.app.ui.components.FeatureBackButton
 import com.resilia.app.ui.components.SvgImage
 import com.resilia.app.ui.components.rememberFormKeyboard
 import com.resilia.app.ui.home.HomeMessage
@@ -66,10 +64,7 @@ internal fun ReportsScreen(state: HomeUiState, onBack: () -> Unit, onRetry: () -
     }
     Column(Modifier.fillMaxSize().then(keyboard.outsideTaps()).imePadding()) {
         Box(Modifier.fillMaxWidth().heightIn(min = 64.dp), contentAlignment = Alignment.Center) {
-            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)
-                .semantics { contentDescription = "Volver" }) {
-                SvgImage(R.raw.reports_back, Modifier.size(25.dp, 27.dp), reportIcon())
-            }
+            FeatureBackButton(onBack, Modifier.align(Alignment.CenterStart))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SvgImage(R.raw.reports_brand, Modifier.size(39.dp, 28.dp))

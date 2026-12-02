@@ -21,7 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.DpSize
+import com.resilia.app.R
 import com.resilia.app.ui.theme.ResiliaColors
 import com.resilia.app.ui.theme.LocalResiliaDark
 
@@ -31,21 +31,41 @@ internal fun FeatureHeader(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     fontFamily: FontFamily? = null,
-    @RawRes backIcon: Int? = null,
-    backIconSize: DpSize = DpSize(27.dp, 27.dp),
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(modifier.fillMaxWidth().heightIn(min = 55.dp).padding(end = 16.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Volver" }) {
-            if (backIcon == null) AppText("←", 27f, color = ResiliaColors.Icon)
-            else SvgImage(backIcon, Modifier.size(backIconSize.width, backIconSize.height),
-                if (LocalResiliaDark.current) null else ColorFilter.tint(ResiliaColors.Icon))
-        }
+        FeatureBackButton(onBack)
         AppText(title, 17f, modifier = Modifier.weight(1f).semantics { heading() },
             weight = FontWeight.SemiBold, fontFamily = fontFamily)
         trailing?.invoke()
     }
+}
+
+@Composable
+internal fun FeatureBackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(onClick = onBack, modifier = modifier.semantics { contentDescription = "Volver" }) {
+        SvgImage(
+            R.raw.danger_back,
+            Modifier.size(width = 15.73.dp, height = 16.11.dp),
+            colorFilter = if (LocalResiliaDark.current) null else ColorFilter.tint(ResiliaColors.Icon),
+        )
+    }
+}
+
+@Composable
+internal fun EmergencyHeader(
+    title: String,
+    onBack: () -> Unit,
+    containerColor: Color,
+    fontFamily: FontFamily? = null,
+) {
+    FeatureHeader(
+        title = title,
+        onBack = onBack,
+        modifier = Modifier.background(containerColor).statusBarsPadding().padding(top = 8.dp),
+        fontFamily = fontFamily,
+    )
 }
 
 @Composable

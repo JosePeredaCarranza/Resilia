@@ -25,6 +25,19 @@ interface MessageDao {
     @Query("SELECT * FROM messages ORDER BY priority_rank ASC, created_at DESC, rowid DESC")
     fun observeAllMessages(): Flow<List<MessageEntity>>
 
+    @Query("SELECT * FROM messages WHERE id = :id")
+    fun observeById(id: String): Flow<MessageEntity?>
+
+    @Query("""
+        SELECT * FROM messages
+        WHERE (origin_id = :owner OR received_from IS NOT NULL)
+        ORDER BY priority_rank, created_at, id
+    """)
+    fun observeVisibleMessages(owner: String): Flow<List<MessageEntity>>
+
+    @Query("SELECT id FROM messages WHERE received_from IS NOT NULL AND origin_id != :owner AND type IN ('SOS', 'INCIDENT', 'NOTICE') ORDER BY priority_rank, created_at, id")
+    fun observeIncomingEmergencyIds(owner: String): Flow<List<String>>
+
     @Query("""
         SELECT * FROM messages
         WHERE expires_at > :nowIso

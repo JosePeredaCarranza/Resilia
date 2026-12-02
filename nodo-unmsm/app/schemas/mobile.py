@@ -38,6 +38,21 @@ class MobileUpdatesPage(BaseModel):
     has_more: bool
 
 
+class CommunityAlert(BaseModel):
+    report_id: Annotated[str, Field(pattern=UUID4_PATTERN)]
+    type: Literal["SOS", "INCIDENT"]
+    priority: Literal["P1", "P2", "P3", "P4", "P5"]
+    published_at: str
+    expires_at: str
+
+
+class CommunityAlertsPage(BaseModel):
+    protocol_version: Literal[1] = 1
+    items: list[CommunityAlert]
+    next_cursor: str
+    has_more: bool
+
+
 class MobileSentItem(BaseModel):
     packet: dict
     node: MobileReceipt
@@ -48,3 +63,4 @@ class MobileSentPage(BaseModel):
     items: list[MobileSentItem]
     next_cursor: str
     has_more: bool
+    receipt_revision: str = "0"

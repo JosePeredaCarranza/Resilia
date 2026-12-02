@@ -24,26 +24,31 @@ internal class SentHistorySync(
     private val messageDao = database.messageDao()
     private val validator = PacketValidator(clock)
 
-    suspend fun download(token: String, owner: String, stream: String) {
+    suspend fun download(token: String, owner: String, stream: String): String? {
         var cursor = integrationDao.syncState(stream)?.cursor
+        var revision: String? = null
         repeat(20) {
             val page = try {
                 api.sent(token, cursor)
             } catch (error: SyncHttpException) {
                 // Los nodos anteriores a este endpoint todavía pueden recibir envíos.
-                if (error.code == 404 || error.code == 405) return
+                if (error.code == 404 || error.code == 405) return null
                 if (error.code != 400 || cursor == null) throw error
                 cursor = null
                 return@repeat
             }
             currentCoroutineContext().ensureActive()
-            database.withTransaction {
-                page.items.forEach { item -> restore(item, owner) }
-                integrationDao.saveSyncState(SyncState(stream, page.next_cursor, null))
+            if (page.items.isNotEmpty() || cursor != page.next_cursor) {
+                database.withTransaction {
+                    page.items.forEach { item -> restore(item, owner) }
+                    integrationDao.saveSyncState(SyncState(stream, page.next_cursor, null))
+                }
             }
+            revision = page.receipt_revision
             cursor = page.next_cursor
-            if (!page.has_more) return
+            if (!page.has_more) return revision
         }
+        return revision
     }
 
     private suspend fun restore(item: SentItem, owner: String) {

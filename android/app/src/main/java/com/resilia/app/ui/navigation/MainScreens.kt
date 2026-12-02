@@ -33,7 +33,7 @@ fun MainScreens(
     onRetry: () -> Unit,
     actions: MainActions = MainActions(),
     checkIn: CheckInBinding? = null,
-    offlineData: OfflineDataBinding? = null,
+    offlineData: (@Composable () -> OfflineDataBinding)? = null,
     mobileSettings: MobileSettingsStore? = null,
     incident: (@Composable (onBack: () -> Unit) -> Unit)? = null,
     onOpenIncident: () -> Unit = {},
@@ -42,9 +42,18 @@ fun MainScreens(
     onSaveProfile: ((ProfileUpdate) -> Unit)? = null,
     onOpenPersonalData: () -> Unit = {},
     onRefreshProfile: (suspend () -> Boolean)? = null,
+    communityAlertId: String? = null,
+    onCommunityAlertOpened: () -> Unit = {},
 ) {
     var destination by rememberSaveable { mutableStateOf(MainDestination.HOME) }
     var homeTab by rememberSaveable { mutableStateOf(HomeTab.NOTICES) }
+    LaunchedEffect(communityAlertId) {
+        if (communityAlertId != null) {
+            destination = MainDestination.HOME
+            homeTab = HomeTab.ALERTS
+            onCommunityAlertOpened()
+        }
+    }
     val screenStates = rememberSaveableStateHolder()
     val accountScreen = destination == MainDestination.IDENTIFIER || destination == MainDestination.PERSONAL_DATA
     val connectedActions = actions.copy(
@@ -106,7 +115,7 @@ fun MainScreens(
                         onOpenIdentifier = { destination = MainDestination.IDENTIFIER })
                     MainDestination.CHECK_IN -> CheckInRoute(checkIn, goBack)
                     MainDestination.OFFLINE_DATA ->
-                        OfflineDataRoute(offlineData?.copy(onOpenMessage = actions.onMessageDetail), goBack)
+                        OfflineDataRoute(offlineData?.invoke()?.copy(onOpenMessage = actions.onMessageDetail), goBack)
                     MainDestination.INCIDENT -> incident?.invoke(goBack)
                     MainDestination.SETTINGS -> mobileSettings?.let { SettingsScreen(it, goBack) }
                     MainDestination.REPORTS -> ReportsScreen(state, goBack, onRetry, actions.onMessageDetail)

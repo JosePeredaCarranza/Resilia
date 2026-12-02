@@ -4,6 +4,7 @@ import com.resilia.app.core.p2p.model.ProtocolRejectionReason
 import com.resilia.app.core.p2p.model.ReceiveResult
 import com.resilia.app.core.p2p.model.SignatureVerification
 import com.resilia.app.core.p2p.port.MessageStore
+import com.resilia.app.core.p2p.port.HashedMessageStore
 import com.resilia.app.core.p2p.port.StoreAcceptanceResult
 import com.resilia.app.core.protocol.model.ResiliaMessage
 import com.resilia.app.core.protocol.model.ResiliaMessageType
@@ -46,8 +47,8 @@ class ReceiveMessageUseCase(
             return ReceiveResult.Rejected(ProtocolRejectionReason.UNAUTHORIZED)
         }
 
-        val canonicalContent = try {
-            contentHasher.canonicalContent(packet.message)
+        val hashed = try {
+            HashedPacket.create(packet, contentHasher)
         } catch (_: IllegalArgumentException) {
             return ReceiveResult.Rejected(
                 ProtocolRejectionReason.INVALID_FORMAT
@@ -56,20 +57,9 @@ class ReceiveMessageUseCase(
             return ReceiveResult.StorageFailure(error)
         }
 
-        val contentHash = try {
-            contentHasher.hashCanonical(canonicalContent)
-        } catch (error: Exception) {
-            return ReceiveResult.StorageFailure(error)
-        }
-
         val storeResult = try {
-            messageStore.acceptIncoming(
-                packet = packet,
-                contentHash = contentHash,
-                canonicalContent = canonicalContent,
-                receivedFrom = receivedFrom,
-                verification = verification
-            )
+            if (messageStore is HashedMessageStore) messageStore.acceptHashed(hashed, receivedFrom, verification)
+            else messageStore.acceptIncoming(packet, hashed.contentHash, hashed.canonicalContent, receivedFrom, verification)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

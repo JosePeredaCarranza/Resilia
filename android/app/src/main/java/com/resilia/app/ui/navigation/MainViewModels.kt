@@ -14,6 +14,7 @@ import com.resilia.app.ui.sos.SosViewModel
 import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -27,25 +28,28 @@ internal fun ResiliaApplication.mainViewModelFactory() = viewModelFactory {
     initializer { createOfflineDataViewModel() }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 private fun ResiliaApplication.createHomeViewModel(): HomeViewModel {
     val connection = combine(network.isOnline, transport.isMeshActive, transport.peers) { online, meshActive, peers ->
-        val activePeers = peers.values.count {
-            it.state == PeerConnectionState.DISCOVERED ||
-                it.state == PeerConnectionState.CONNECTING ||
-                it.state == PeerConnectionState.CONNECTED
-        }
+        val activePeers = peers.values.count { it.state == PeerConnectionState.CONNECTED }
         ConnectionStatus(online, meshActive, activePeers)
     }
-    val storedMessages = combine(messages.observeStoredMessages(), sessions.current, trustReady) { stored, session, trusted ->
-        val accountId = session?.user?.id
-        stored.filter { it.isVisibleTo(accountId) }.map { entry ->
-            entry.copy(
-                isLocalOrigin = entry.message.originId == accountId,
-                verificationStatus = if (trusted) entry.verificationStatus else "UNVERIFIED",
-            )
+    val account = sessions.current.map { it?.user?.id }.distinctUntilChanged()
+    val storedMessages = account.flatMapLatest { accountId ->
+        if (accountId == null) flowOf(emptyList())
+        else combine(messages.observeVisibleMessages(accountId), trustReady) { stored, trusted ->
+            stored.map { entry ->
+                entry.copy(
+                    isLocalOrigin = entry.message.originId == accountId,
+                    verificationStatus = if (trusted) entry.verificationStatus else "UNVERIFIED",
+                )
+            }
         }
     }
-    return HomeViewModel(storedMessages, connection)
+    val alerts = account.flatMapLatest { accountId ->
+        if (accountId == null) flowOf(emptyList()) else communityAlerts.observe(accountId)
+    }
+    return HomeViewModel(storedMessages, connection, observeCommunityAlerts = alerts)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

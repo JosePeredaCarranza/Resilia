@@ -43,6 +43,16 @@ function canonicalJson(value: unknown): string {
   return 'null';
 }
 
+const fingerprints = new WeakMap<ReportItem['message'], string>();
+
+function messageFingerprint(message: ReportItem['message']): string {
+  const cached = fingerprints.get(message);
+  if (cached !== undefined) return cached;
+  const fingerprint = canonicalJson(message);
+  fingerprints.set(message, fingerprint);
+  return fingerprint;
+}
+
 /**
  * Combina reportes por UUID (ROM-01 y ROM-02):
  * - Deduplica dentro del mismo lote recibido y contra la lista existente.
@@ -61,14 +71,14 @@ export function mergeReportPages(
   for (const item of existing) {
     const id = item.message.id;
     if (!byId.has(id)) {
-      byId.set(id, { item, fingerprint: canonicalJson(item.message) });
+      byId.set(id, { item, fingerprint: messageFingerprint(item.message) });
       order.push(id);
     }
   }
 
   for (const next of incoming) {
     const id = next.message.id;
-    const nextFingerprint = canonicalJson(next.message);
+    const nextFingerprint = messageFingerprint(next.message);
     const current = byId.get(id);
 
     if (!current) {

@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from ..repositories import central_outbox as outbox
 from ..schemas.central import CentralResult
 from .central_client import CentralClient, CentralError
+from .mobile_sent import update_receipt_revisions
 
 
 @dataclass
@@ -29,6 +30,7 @@ class CentralSynchronizer:
         now = int(self.clock())
         with self.sessions.begin() as db:
             expired = outbox.reject_expired(db, now)
+        with self.sessions.begin() as db:
             batch = outbox.claim_batch(db, now)
         run = SyncRun(claimed=len(batch.messages), rejected=expired)
         if not batch.messages:
@@ -37,7 +39,7 @@ class CentralSynchronizer:
             response = self.client.send(batch.payload(self.client.config.node_id))
         except CentralError as error:
             with self.sessions.begin() as db:
-                for message in batch.messages:
+                for message in sorted(batch.messages, key=lambda item: item.id):
                     run.retrying += outbox.retry(db, batch.id, message, int(self.clock()), str(error))
             return run
 
@@ -55,7 +57,8 @@ class CentralSynchronizer:
                 indexes[message_id] = raw
 
         with self.sessions.begin() as db:
-            for message in batch.messages:
+            confirmed = []
+            for message in sorted(batch.messages, key=lambda item: item.id):
                 raw = indexes.get(message.id)
                 if unknown:
                     error = "INVALID_RESPONSE"
@@ -75,9 +78,13 @@ class CentralSynchronizer:
                 if result.result == "REJECTED":
                     run.rejected += outbox.finish(db, batch.id, message.id, state="REJECTED", last_error=result.reason)
                 else:
-                    run.delivered += outbox.finish(
+                    saved = outbox.finish(
                         db, batch.id, message.id, state="DELIVERED", last_error=None, ack_scope=result.ack_scope,
                         central_receiver_id=response.receiver_id, central_receipt_id=result.receipt_id,
                         central_accepted_at=result.accepted_at,
                     )
+                    if saved:
+                        run.delivered += 1
+                        confirmed.append(message.id)
+            update_receipt_revisions(db, confirmed)
         return run

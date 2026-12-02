@@ -67,6 +67,7 @@ fun PedirSosScreen(
     onVolverClick: () -> Unit = {},
     locationEnabled: Boolean = false,
     permissionHint: Boolean = false,
+    locationServiceOff: Boolean = false,
     onRefreshLocation: (() -> Unit)? = null,
 ) {
     val keyboard = rememberFormKeyboard()
@@ -85,7 +86,7 @@ fun PedirSosScreen(
             ) {
                 SosFormNotice(narrow)
                 Column(verticalArrangement = Arrangement.spacedBy(if (narrow) 9.dp else 7.dp)) {
-                    SosLocationCard(state, permissionHint, locationEnabled, onRefreshLocation, narrow)
+                    SosLocationCard(state, permissionHint, locationEnabled, onRefreshLocation, narrow, locationServiceOff)
                     SosReferenceField(state, onReferenciaChange, keyboard, narrow)
                 }
                 SosIncidents(state, onIncidenteClick, narrow)

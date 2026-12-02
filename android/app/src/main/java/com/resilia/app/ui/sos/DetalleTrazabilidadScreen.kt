@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -21,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.resilia.app.core.protocol.model.ResiliaMessageType
-import com.resilia.app.ui.components.FeatureHeader
+import com.resilia.app.ui.components.EmergencyHeader
 import com.resilia.app.ui.components.FeatureMessage
 import java.io.File
 import kotlinx.serialization.json.JsonPrimitive
@@ -49,8 +48,7 @@ fun DetalleTrazabilidadScreen(
             .background(SosColors.Background)
             .navigationBarsPadding()
     ) {
-        FeatureHeader(if (isOwn) "Detalle y trazabilidad" else title, onVolverClick,
-            Modifier.background(SosColors.Panel).statusBarsPadding().padding(top = 8.dp))
+        EmergencyHeader(if (isOwn) "Detalle y trazabilidad" else title, onVolverClick, SosColors.Panel)
 
         Column(
             modifier = Modifier

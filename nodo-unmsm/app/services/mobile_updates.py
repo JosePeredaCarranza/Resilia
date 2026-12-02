@@ -1,6 +1,7 @@
 import base64
 import json
 import re
+from collections import defaultdict
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -10,17 +11,41 @@ from ..models import MessageReception, MobileSyncCounter, MobileSyncUpdate, Rece
 
 
 def publish_notice(db: Session, message_id: str) -> None:
-    if db.scalar(select(MobileSyncUpdate.sequence).where(MobileSyncUpdate.message_id == message_id)) is not None:
-        return
-    db.execute(insert_for(db, MobileSyncUpdate).values(sequence=next_mobile_sequence(db), message_id=message_id)
-        .on_conflict_do_nothing(index_elements=[MobileSyncUpdate.message_id]))
+    publish_rows(db, [(MobileSyncUpdate, MobileSyncUpdate.message_id, {"message_id": message_id})])
 
 
-def next_mobile_sequence(db: Session) -> int:
+def publish_rows(db: Session, publications: list[tuple]) -> set[type]:
+    ids_by_column = defaultdict(set)
+    for _, key, values in publications:
+        ids_by_column[key].add(values[key.key])
+    existing = {
+        key: set(db.scalars(select(key).where(key.in_(ids))))
+        for key, ids in ids_by_column.items()
+    }
+    pending = []
+    for model, key, values in publications:
+        identifier = values[key.key]
+        if identifier in existing[key]:
+            continue
+        existing[key].add(identifier)
+        pending.append((model, key, values))
+    if not pending:
+        return set()
+    first = reserve_mobile_sequences(db, len(pending))
+    rows = defaultdict(list)
+    for sequence, (model, key, values) in enumerate(pending, start=first):
+        rows[model, key].append(dict(values, sequence=sequence))
+    for (model, key), values in rows.items():
+        db.execute(insert_for(db, model).values(values).on_conflict_do_nothing(index_elements=[key]))
+    return {model for model, _ in rows}
+
+
+def reserve_mobile_sequences(db: Session, size: int) -> int:
     # El bloqueo del contador mantiene el orden de confirmación de las publicaciones.
-    return db.execute(insert_for(db, MobileSyncCounter).values(id=1, value=1).on_conflict_do_update(
-        index_elements=[MobileSyncCounter.id], set_={"value": MobileSyncCounter.value + 1},
+    end = db.execute(insert_for(db, MobileSyncCounter).values(id=1, value=size).on_conflict_do_update(
+        index_elements=[MobileSyncCounter.id], set_={"value": MobileSyncCounter.value + size},
     ).returning(MobileSyncCounter.value)).scalar_one()
+    return end - size + 1
 
 
 def backfill_mobile_updates(db: Session) -> None:
@@ -28,8 +53,11 @@ def backfill_mobile_updates(db: Session) -> None:
         ReceivedMessage.message["type"].as_string() == "NOTICE",
         ~ReceivedMessage.id.in_(select(MobileSyncUpdate.message_id)),
     ).order_by(ReceivedMessage.id)).all()
-    for message_id in messages:
-        publish_notice(db, message_id)
+    for start in range(0, len(messages), 200):
+        publish_rows(db, [
+            (MobileSyncUpdate, MobileSyncUpdate.message_id, {"message_id": message_id})
+            for message_id in messages[start:start + 200]
+        ])
 
 
 def cursor_for(after: int, user_id: str) -> str:
@@ -53,10 +81,11 @@ def cursor_position(token: str | None, user_id: str) -> int:
 
 
 def updates_page(db: Session, after: int, limit: int, user_id: str, now: str) -> dict:
-    if after > 0:
-        maximum = db.scalar(select(func.max(MobileSyncUpdate.sequence))) or 0
-        if after > maximum:
-            raise ValueError("Cursor posterior a los datos disponibles; reiniciar la descarga sin cursor")
+    maximum = db.scalar(select(func.max(MobileSyncUpdate.sequence))) or 0
+    if after > maximum:
+        raise ValueError("Cursor posterior a los datos disponibles; reiniciar la descarga sin cursor")
+    if after == maximum:
+        return {"protocol_version": 1, "items": [], "next_cursor": cursor_for(after, user_id), "has_more": False}
     minimum_hops = (
         select(func.min(MessageReception.hop_count))
         .where(MessageReception.message_id == MobileSyncUpdate.message_id)
@@ -65,13 +94,11 @@ def updates_page(db: Session, after: int, limit: int, user_id: str, now: str) ->
     )
     rows = db.execute(select(MobileSyncUpdate.sequence, ReceivedMessage, minimum_hops)
         .join(ReceivedMessage, ReceivedMessage.id == MobileSyncUpdate.message_id)
-        .where(MobileSyncUpdate.sequence > after).order_by(MobileSyncUpdate.sequence).limit(limit + 1)).all()
+        .where(MobileSyncUpdate.sequence > after, MobileSyncUpdate.sequence <= maximum,
+               ReceivedMessage.message["expires_at"].as_string() > now, minimum_hops.is_not(None))
+        .order_by(MobileSyncUpdate.sequence).limit(limit + 1)).all()
     page = rows[:limit]
-    items = []
-    for _, stored, hops in page:
-        if stored.message["expires_at"] <= now:
-            continue
-        if hops is not None:
-            items.append({"message": stored.message, "transit": {"hop_count": hops}})
-    position = page[-1][0] if page else after
-    return {"protocol_version": 1, "items": items, "next_cursor": cursor_for(position, user_id), "has_more": len(rows) > limit}
+    items = [{"message": stored.message, "transit": {"hop_count": hops}} for _, stored, hops in page]
+    has_more = len(rows) > limit
+    position = page[-1][0] if has_more else maximum
+    return {"protocol_version": 1, "items": items, "next_cursor": cursor_for(position, user_id), "has_more": has_more}

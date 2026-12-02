@@ -1,18 +1,18 @@
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, literal_column, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import MessageReception, ReceivedMessage
+from ..migrations import report_date_expression
 from ..schemas.reports import ReceptionItem, ReportFilters, ReportItem, ReportSummary
 from ..services.report_cursor import CursorPosition
 
 
-def filter_conditions(filters: ReportFilters):
+def filter_conditions(filters: ReportFilters, created_at):
     conditions = []
     for field in ("type", "priority", "origin_id"):
         value = getattr(filters, field)
         if value is not None:
             conditions.append(ReceivedMessage.message[field].as_string() == value)
-    created_at = ReceivedMessage.message["created_at"].as_string()
     if filters.created_from:
         conditions.append(created_at >= filters.created_from)
     if filters.created_to:
@@ -54,8 +54,8 @@ def older_than(timestamp_column, id_column, position: CursorPosition):
 
 
 def list_reports(db: Session, filters: ReportFilters, limit: int, position: CursorPosition | None):
-    created_at = ReceivedMessage.message["created_at"].as_string()
-    page = select(ReceivedMessage.id).where(*filter_conditions(filters))
+    created_at = literal_column(report_date_expression(db.get_bind().dialect.name))
+    page = select(ReceivedMessage.id).where(*filter_conditions(filters, created_at))
     if position:
         page = page.where(older_than(created_at, ReceivedMessage.id, position))
     page = page.order_by(created_at.desc(), ReceivedMessage.id.desc()).limit(limit + 1).cte("report_page")
@@ -82,14 +82,20 @@ def list_receptions(db: Session, report_id: str, limit: int, position: CursorPos
 
 
 def summarize_reports(db: Session, filters: ReportFilters) -> ReportSummary:
-    totals = reception_totals()
+    created_at = literal_column(report_date_expression(db.get_bind().dialect.name))
+    conditions = filter_conditions(filters, created_at)
+    if conditions:
+        reports = select(ReceivedMessage.id).where(*conditions)
+        totals = reception_totals(MessageReception.message_id.in_(reports))
+    else:
+        totals = reception_totals()
     message_type = ReceivedMessage.message["type"].as_string()
     priority = ReceivedMessage.message["priority"].as_string()
     query = select(
         message_type, priority, ReceivedMessage.authenticity, func.count(),
         func.coalesce(func.sum(totals.c.count), 0),
     ).outerjoin(totals, totals.c.message_id == ReceivedMessage.id)
-    query = query.where(*filter_conditions(filters)).group_by(message_type, priority, ReceivedMessage.authenticity)
+    query = query.where(*conditions).group_by(message_type, priority, ReceivedMessage.authenticity)
     summary = ReportSummary()
     for kind, level, authenticity, count, receptions in db.execute(query):
         summary.total_reports += count

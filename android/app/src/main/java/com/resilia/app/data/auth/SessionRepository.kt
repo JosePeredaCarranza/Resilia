@@ -19,13 +19,16 @@ class SessionRepository(
     private val profileUpdates = Mutex()
     private val _current = MutableStateFlow<LoginResponse?>(null)
     val current = _current.asStateFlow()
+    private var restored = false
 
     suspend fun restore(): LoginResponse? = mutation.withLock {
+        if (restored) return@withLock _current.value
         val session = store.read().session
         if (session != null && !session.hasValidCredentials()) {
             throw SessionStorageException(IOException("Datos de sesión inválidos"))
         }
         _current.value = session
+        restored = true
         session
     }
 
@@ -35,6 +38,7 @@ class SessionRepository(
         mutation.withLock {
             store.write(store.read().copy(session = session))
             _current.value = session
+            restored = true
         }
         return session
     }
@@ -75,6 +79,7 @@ class SessionRepository(
             store.write(state.copy(session = null,
                 pendingRevocations = (state.pendingRevocations + session.access_token).distinct()))
             _current.value = null
+            restored = true
         }
     }
 

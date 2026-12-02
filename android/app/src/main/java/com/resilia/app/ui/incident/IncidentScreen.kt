@@ -27,13 +27,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.resilia.app.R
 import com.resilia.app.ui.components.AppText
-import com.resilia.app.ui.components.FeatureHeader
+import com.resilia.app.ui.components.EmergencyHeader
 import com.resilia.app.ui.components.FeatureMessage
 import com.resilia.app.ui.components.SvgImage
 import com.resilia.app.ui.components.rememberFormKeyboard
@@ -53,9 +52,7 @@ internal fun IncidentScreen(model: IncidentViewModel, onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().then(keyboard.outsideTaps())
         .background(Colors.IncidentBackground).imePadding().navigationBarsPadding()) {
-        FeatureHeader("Reporte de peligro", onBack,
-            Modifier.background(Colors.IncidentHeader).statusBarsPadding().padding(top = 8.dp),
-            backIcon = R.raw.danger_back, backIconSize = DpSize(15.73.dp, 16.11.dp))
+        EmergencyHeader("Reporte de peligro", onBack, Colors.IncidentHeader)
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 22.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionTitle("TIPO DE INCIDENTE")

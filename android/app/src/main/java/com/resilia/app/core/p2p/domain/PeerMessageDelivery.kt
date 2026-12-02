@@ -20,17 +20,19 @@ internal class PeerMessageDelivery(
     suspend fun sendRequested(session: PeerSession, packets: List<ResiliaPacket>) {
         val peerSenderId = checkNotNull(session.remoteSenderId)
         for (packet in messagePrioritizer.sort(packets)) {
-            if (canForward(packet)) sendPacket(session, packet, peerSenderId)
+            if (packet.message.id !in session.submittedIds && canForward(packet) &&
+                !sendPacket(session, packet, peerSenderId)) return
         }
     }
 
-    suspend fun retryPending(session: PeerSession) {
+    suspend fun retryPending(session: PeerSession, retrySubmitted: Boolean = false) {
         val peerSenderId = checkNotNull(session.remoteSenderId)
         val pending = messageStore.getPendingForPeer(peerSenderId)
 
         for (packet in messagePrioritizer.sort(pending)) {
             if (canForward(packet)) {
-                sendPacket(session, packet, peerSenderId)
+                if (!retrySubmitted && packet.message.id in session.submittedIds) continue
+                if (!sendPacket(session, packet, peerSenderId)) return
             } else {
                 clearPending(session, packet.message.id, peerSenderId)
             }
@@ -60,41 +62,44 @@ internal class PeerMessageDelivery(
         if (frame.scope != AckType.ACK_PEER || frame.messageId !in session.awaitingAckIds) return
 
         val peerSenderId = checkNotNull(session.remoteSenderId)
-        val pending = messageStore.getPendingForPeer(peerSenderId)
-        if (pending.none { it.message.id == frame.messageId }) return
+        if (!messageStore.hasPendingPeerAck(frame.messageId, peerSenderId)) return
 
         when (frame.result) {
             AckStatus.ACCEPTED,
-            AckStatus.ALREADY_PRESENT ->
+            AckStatus.ALREADY_PRESENT -> {
                 messageStore.markPeerAcknowledged(frame.messageId, peerSenderId)
+                session.remoteAcknowledgedIds.add(frame.messageId)
+            }
             AckStatus.REJECTED -> messageStore.clearPendingPeerAck(frame.messageId, peerSenderId)
         }
 
         session.awaitingAckIds.remove(frame.messageId)
+        session.submittedIds.remove(frame.messageId)
     }
 
     private suspend fun sendPacket(
         session: PeerSession,
         packet: ResiliaPacket,
         peerSenderId: String
-    ) {
+    ): Boolean {
         val messageId = packet.message.id
         messageStore.markPendingPeerAck(messageId, peerSenderId)
 
         // El registro del pendiente puede suspender y cruzar el vencimiento.
         if (!canForward(packet)) {
             clearPending(session, messageId, peerSenderId)
-            return
+            return true
         }
 
         session.awaitingAckIds.add(messageId)
         // El receptor agrega el salto al guardar. Un fallo del canal conserva el pendiente.
-        send(session, TransferFrame(packet))
+        return send(session, TransferFrame(packet)).also { if (it) session.submittedIds.add(messageId) }
     }
 
     private suspend fun clearPending(session: PeerSession, messageId: String, peerSenderId: String) {
         messageStore.clearPendingPeerAck(messageId, peerSenderId)
         session.awaitingAckIds.remove(messageId)
+        session.submittedIds.remove(messageId)
     }
 
     private fun canForward(packet: ResiliaPacket): Boolean =

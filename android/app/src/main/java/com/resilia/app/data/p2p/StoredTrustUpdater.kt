@@ -3,6 +3,7 @@ package com.resilia.app.data.p2p
 import androidx.room.withTransaction
 import com.resilia.app.core.p2p.domain.PacketValidator
 import com.resilia.app.core.p2p.model.SignatureVerification
+import com.resilia.app.core.protocol.model.ResiliaMessageType
 import com.resilia.app.data.local.ResiliaDatabase
 import com.resilia.app.data.local.entity.MessageMapper
 import com.resilia.app.data.repository.MessageRepository
@@ -17,16 +18,30 @@ class StoredTrustUpdater(
 ) {
     suspend fun refresh() {
         val validator = PacketValidator(Clock.systemUTC())
-        database.integrationDao().allMessages().forEach { row ->
-            val packet = MessageMapper.toPacket(row)
-            val verification = trust.verificationFor(packet.message)
+        val dao = database.integrationDao()
+        val receipts = ReceiptProcessor(database, messages)
+        var after = ""
+        while (true) {
+            val rows = dao.signedMessages(after)
+            if (rows.isEmpty()) return
+            val verified = rows.map { row ->
+                val packet = MessageMapper.toPacket(row)
+                Triple(row, packet, trust.verificationFor(packet.message))
+            }.filter { (row, packet, verification) ->
+                row.verificationStatus != verification.name ||
+                    (packet.message.type == ResiliaMessageType.DELIVERY_RECEIPT &&
+                        verification == SignatureVerification.VERIFIED_AUTHORIZED)
+            }
+            after = rows.last().id
+            if (verified.isEmpty()) continue
             database.withTransaction {
-                if (row.verificationStatus != verification.name) {
-                    database.integrationDao().setVerification(row.id, verification.name)
-                }
-                if (verification == SignatureVerification.VERIFIED_AUTHORIZED &&
-                    validator.validate(packet, receivingPeer = false) == null) {
-                    ReceiptProcessor(database, messages).applyAuthorized(packet.message)
+                for ((row, packet, verification) in verified) {
+                    if (row.verificationStatus != verification.name) dao.setVerification(row.id, verification.name)
+                    if (packet.message.type == ResiliaMessageType.DELIVERY_RECEIPT &&
+                        verification == SignatureVerification.VERIFIED_AUTHORIZED &&
+                        validator.validate(packet, receivingPeer = false) == null) {
+                        receipts.applyAuthorized(packet.message)
+                    }
                 }
             }
         }

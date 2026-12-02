@@ -1,17 +1,17 @@
 // src/components/MapPanel.tsx
 import { describeAuthenticity, extractReportLocation } from '../services/reports/merge-reports.ts';
 import type { ReportItem } from '../services/reports/models.ts';
+import { CampusMap } from './CampusMap.tsx';
+import { isInCampusMap } from './campus-geography.ts';
 
 interface MapPanelProps {
+  items: readonly ReportItem[];
   selectedReport?: ReportItem;
+  onSelect: (item: ReportItem) => void;
 }
 
-const CAMPUS_CENTER = { lat: -12.0553, lon: -77.0805 };
-
-export function MapPanel({ selectedReport }: MapPanelProps) {
+export function MapPanel({ items, selectedReport, onSelect }: MapPanelProps) {
   const loc = selectedReport ? extractReportLocation(selectedReport.message.payload) : null;
-  const mapLat = loc ? loc.lat : CAMPUS_CENTER.lat;
-  const mapLon = loc ? loc.lon : CAMPUS_CENTER.lon;
   const authView = selectedReport
     ? describeAuthenticity(selectedReport.authenticity, selectedReport.message.signature !== null)
     : null;
@@ -22,7 +22,6 @@ export function MapPanel({ selectedReport }: MapPanelProps) {
         style={{
           backgroundColor: '#FFFFFF',
           borderRadius: '6px',
-          height: '360px',
           display: 'flex',
           flexDirection: 'column',
           border: '1px solid #E2E8F0',
@@ -49,23 +48,15 @@ export function MapPanel({ selectedReport }: MapPanelProps) {
             <span style={{ color: '#FDE68A', fontSize: '12px', fontWeight: 600 }}>
               📍 {loc.lat.toFixed(5)}, {loc.lon.toFixed(5)}{' '}
               {loc.accuracy_m !== null ? `(±${loc.accuracy_m}m)` : '(precisión no informada)'}
+              {!isInCampusMap(loc.lon, loc.lat) && <><br />Fuera del área del mapa</>}
             </span>
           ) : (
             <span style={{ color: '#FCA5A5', fontSize: '12px' }}>
-              Vista general del campus (reporte sin coordenadas GPS)
+              {selectedReport ? 'Reporte sin coordenadas GPS' : 'Vista general del campus'}
             </span>
           )}
         </div>
-        <div style={{ flex: 1 }}>
-          <iframe
-            title="Mapa de Ciudad Universitaria UNMSM"
-            width="100%"
-            height="100%"
-            style={{ border: 0 }}
-            loading="lazy"
-            src={`https://maps.google.com/maps?q=${mapLat},${mapLon}&z=17&output=embed`}
-          />
-        </div>
+        <CampusMap items={items} selectedId={selectedReport?.message.id} onSelect={onSelect} />
       </div>
 
       {selectedReport && authView && (

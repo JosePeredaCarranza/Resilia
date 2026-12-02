@@ -4,7 +4,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .core.config import database_url
-from .migrations import add_user_profile_fields, remove_session_expiry
+from .migrations import add_report_indexes, add_user_profile_fields, remove_session_expiry
 
 
 url = database_url()
@@ -32,12 +32,15 @@ def initialize_database() -> None:
     Base.metadata.create_all(bind=engine)
     remove_session_expiry(engine)
     add_user_profile_fields(engine)
+    add_report_indexes(engine)
     from .repositories.central_outbox import backfill
+    from .services.community_alerts import backfill_community_alerts
     from .services.mobile_updates import backfill_mobile_updates
 
     with SessionLocal.begin() as db:
         backfill(db)
         backfill_mobile_updates(db)
+        backfill_community_alerts(db)
 
 
 def get_db():

@@ -19,21 +19,29 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withTimeoutOrNull
 
 class ReportLocation(private val context: Context, private val settings: MobileSettingsStore) {
+    @Volatile private var lastFix: Location? = null
+
     @SuppressLint("MissingPermission")
-    suspend fun read(waitMillis: Long = 2_000): GeoCoordinates? {
+    suspend fun read(waitMillis: Long = 2_000, refresh: Boolean = false): GeoCoordinates? {
         if (!canReadLocation()) return null
         val manager = context.getSystemService(LocationManager::class.java) ?: return null
         if (!manager.isLocationEnabled) return null
         val providers = tryLocationAccess { manager.getProviders(true) }.orEmpty().filter { it in reportProviders }
         if (providers.isEmpty()) return null
 
-        val recent = providers.mapNotNull { provider ->
+        val previous = lastFix?.takeIf { it.provider in providers && isRecentAndPrecise(it) }
+        val recent = previous?.takeUnless { refresh } ?: (providers.mapNotNull { provider ->
             tryLocationAccess { manager.getLastKnownLocation(provider) }?.takeIf(::isRecentAndPrecise)
-        }.maxByOrNull { it.elapsedRealtimeNanos }
-        val location = recent ?: withTimeoutOrNull(waitMillis) {
-            updates(manager, providers).firstOrNull(::isRecentAndPrecise)
+        } + listOfNotNull(previous)).maxByOrNull { it.elapsedRealtimeNanos }
+        val location = if (recent != null && !refresh) recent else {
+            withTimeoutOrNull(waitMillis) {
+                updates(manager, providers).firstOrNull {
+                    isRecentAndPrecise(it) && (recent == null || it.elapsedRealtimeNanos > recent.elapsedRealtimeNanos)
+                }
+            } ?: recent?.takeIf(::isRecentAndPrecise)
         } ?: return null
         if (!canReadLocation() || !manager.isLocationEnabled) return null
+        lastFix = location
         return GeoCoordinates(location.latitude, location.longitude, location.accuracy.toDouble())
     }
 
@@ -85,3 +93,6 @@ internal val preciseLocationPermissions = arrayOf(
 
 internal fun Context.hasPreciseLocationPermission(): Boolean =
     ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+internal fun Context.isReportLocationEnabled(): Boolean =
+    getSystemService(LocationManager::class.java)?.isLocationEnabled == true

@@ -3,8 +3,10 @@ package com.resilia.app.data.local.entity
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Index
 
-@Entity(tableName = "pending_peer_deliveries", primaryKeys = ["message_id", "peer_id"], foreignKeys = [
+@Entity(tableName = "pending_peer_deliveries", primaryKeys = ["message_id", "peer_id"],
+    indices = [Index(value = ["peer_id", "message_id"])], foreignKeys = [
     ForeignKey(entity = MessageEntity::class, parentColumns = ["id"], childColumns = ["message_id"], onDelete = ForeignKey.CASCADE),
 ])
 data class PendingPeerDelivery(
@@ -29,4 +31,11 @@ data class SyncState(
     val stream: String,
     val cursor: String?,
     @ColumnInfo(name = "last_success") val lastSuccess: String?,
+)
+
+@Entity(tableName = "message_revision")
+data class MessageRevision(
+    @androidx.room.PrimaryKey val id: Int,
+    val value: Long,
+    @ColumnInfo(name = "receipt_value") val receiptValue: Long,
 )

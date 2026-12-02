@@ -18,62 +18,64 @@ internal class PeerInventoryExchange(
 ) {
     enum class Progress { WAITING, INVALID, COMPLETE }
 
-    suspend fun sendInventory(session: PeerSession) {
-        val allItems = messageStore.getInventory()
-        val relayableIds = relayablePackets(allItems).mapTo(mutableSetOf()) { it.message.id }
-        val items = allItems.filter { it.id in relayableIds }.sortedWith(inventoryOrder)
-        session.advertisedMessageIds.addAll(items.map { it.id })
+    suspend fun sendInventory(session: PeerSession, heartbeat: Boolean = false) {
+        val items = messageStore.getRelayInventory(propagationPolicy)
+            .filter {
+                it.id !in session.inventoryItemsSent && it.id !in session.remoteAcknowledgedIds &&
+                    session.remoteInventory[it.id] != it.contentHash
+            }
+            .sortedBy { it.priority.ordinal }
+        if (items.isEmpty() && session.sentInventory && !session.inventoryInProgress && !heartbeat) return
 
+        session.inventoryInProgress = true
         val pages = items.chunked(PAGE_SIZE).ifEmpty { listOf(emptyList()) }
-        pages.forEachIndexed { index, page ->
+        for ((index, page) in pages.withIndex()) {
             val hasMore = index < pages.lastIndex
-            val cursor = if (hasMore) ((index + 1) * PAGE_SIZE).toString() else null
-            send(session, InventoryFrame(page, hasMore, cursor))
+            val cursor = if (hasMore) (session.inventoryItemsSent.size + page.size).toString() else null
+            if (!send(session, InventoryFrame(page, hasMore, cursor))) return
+
+            val sentIds = page.map { it.id }
+            session.inventoryItemsSent.addAll(sentIds)
+            session.advertisedMessageIds.addAll(sentIds)
         }
+        session.inventoryItemsSent.clear()
+        session.inventoryInProgress = false
+        session.sentInventory = true
     }
 
     suspend fun receivePage(session: PeerSession, frame: InventoryFrame): Progress {
-        if (frame.items.size > PAGE_SIZE) {
-            return Progress.WAITING
-        }
-        if (session.inventoryCompleted) {
-            session.remoteInventory.clear()
-            session.inventoryCompleted = false
-        }
-
-        if ((frame.hasMore && frame.items.isEmpty()) ||
-            session.remoteInventory.size > MAX_REMOTE_ITEMS - frame.items.size
-        ) {
+        val ids = frame.items.map { it.id }
+        if (ids.size > PAGE_SIZE || (frame.hasMore && ids.isEmpty()) || ids.toSet().size != ids.size) {
             return Progress.INVALID
         }
 
-        val seenIds = session.remoteInventory.mapTo(mutableSetOf()) { it.id }
-        if (frame.items.any { !seenIds.add(it.id) }) return Progress.INVALID
-
-        session.remoteInventory.addAll(frame.items)
-        if (frame.hasMore) return Progress.WAITING
-
-        session.inventoryCompleted = true
-        val comparison = inventoryPlanner.compare(messageStore.getInventory(), session.remoteInventory)
+        val local = messageStore.getInventory(ids)
+        val comparison = inventoryPlanner.compare(local, frame.items)
+        val localHashes = local.associate { it.id to it.contentHash }
+        for (item in frame.items) {
+            if (localHashes[item.id] == item.contentHash) session.remoteInventory[item.id] = item.contentHash
+            else session.remoteInventory.remove(item.id)
+        }
+        session.remoteAcknowledgedIds.removeAll(comparison.conflictingMessageIds.toSet())
         val wanted = (comparison.missingMessageIds + comparison.conflictingMessageIds).toSet()
-        val orderedIds = session.remoteInventory
+        val orderedIds = frame.items
             .filter { it.id in wanted }
             .sortedWith(inventoryOrder)
             .map { it.id }
 
         request(session, orderedIds)
-        return Progress.COMPLETE
+        session.inventoryCompleted = !frame.hasMore
+        return if (frame.hasMore) Progress.WAITING else Progress.COMPLETE
     }
 
     suspend fun sendUpdate(session: PeerSession) {
-        val receipts = relayablePackets(messageStore.getInventory())
-            .filter { it.message.type == ResiliaMessageType.DELIVERY_RECEIPT }
-            .map { it.message.id }
+        val receipts = messageStore.getRelayInventory(propagationPolicy, ResiliaMessageType.DELIVERY_RECEIPT)
+            .map { it.id }
             .distinct()
-        session.advertisedReceiptIds.addAll(receipts)
 
         for (page in receipts.chunked(PAGE_SIZE).ifEmpty { listOf(emptyList()) }) {
-            send(session, UpdateFrame(page))
+            session.advertisedReceiptIds.addAll(page)
+            if (!send(session, UpdateFrame(page))) return
         }
     }
 
@@ -82,7 +84,7 @@ internal class PeerInventoryExchange(
             frame.knownReceipts.size != frame.knownReceipts.distinct().size
         ) return
 
-        val localIds = messageStore.getInventory().mapTo(mutableSetOf()) { it.id }
+        val localIds = messageStore.getInventory(frame.knownReceipts).mapTo(mutableSetOf()) { it.id }
         request(session, frame.knownReceipts.filter { it !in localIds })
     }
 
@@ -101,18 +103,12 @@ internal class PeerInventoryExchange(
 
     private suspend fun request(session: PeerSession, ids: List<String>) {
         for (page in ids.chunked(PAGE_SIZE)) {
-            send(session, DiffFrame(page))
+            if (!send(session, DiffFrame(page))) return
         }
     }
 
-    private suspend fun relayablePackets(inventory: List<InventoryItem>): List<ResiliaPacket> =
-        messageStore.getPackets(inventory.map { it.id }).filter {
-            propagationPolicy.evaluate(it) == PropagationDecision.ALLOWED
-        }
-
     private companion object {
         const val PAGE_SIZE = P2pFrameCodec.MAX_IDS_PER_FRAME
-        const val MAX_REMOTE_ITEMS = 5000
         val inventoryOrder = compareBy<InventoryItem>({ it.priority.ordinal }, { it.id })
     }
 }

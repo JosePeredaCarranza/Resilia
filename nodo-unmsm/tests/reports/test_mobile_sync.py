@@ -56,9 +56,10 @@ def test_expired_notice_advances_cursor_without_returning_expired_content(report
     current = node.packet(kind="NOTICE")
     node.ingest(current)
     first = node.client.get("/v1/sync/updates", params={"limit": 1}).json()
-    assert first["items"] == [] and first["has_more"] is True
+    assert [item["message"]["id"] for item in first["items"]] == [current["message"]["id"]]
+    assert first["has_more"] is False
     second = node.client.get("/v1/sync/updates", params={"cursor": first["next_cursor"]}).json()
-    assert second["items"][0]["message"]["id"] == current["message"]["id"]
+    assert second["items"] == [] and second["next_cursor"] == first["next_cursor"]
 
 
 def test_status_only_discloses_current_account_messages_and_real_confirmations(report_node):

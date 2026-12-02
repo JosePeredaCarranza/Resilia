@@ -57,7 +57,8 @@ fun HomeScreen(
                         item("notice-status") { SavedNoticesBanner(state.connection.isOnline, messages.all { it.isVerified }) }
                     }
                     items(messages, key = { it.id }) { message ->
-                        val onClick = actions.onMessageDetail?.let { open -> { open(message.id) } }
+                        val onClick = actions.onMessageDetail?.takeIf { message.canOpenDetails }
+                            ?.let { open -> { open(message.id) } }
                         if (selectedTab == HomeTab.NOTICES) NoticeCard(message, onClick)
                         else MessageCard(message, onClick)
                     }

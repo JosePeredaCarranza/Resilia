@@ -10,6 +10,17 @@ class CampusLocationCatalogTest {
     private val catalog = CampusLocationCatalog(File("src/main/assets/resilia-catalogo-unmsm-2km.geojson").readText())
 
     @Test
+    fun bundledCatalogPreservesReferencesFromTheFullCatalog() {
+        val complete = CampusLocationCatalog(File("catalogo/resilia-catalogo-unmsm-2km.geojson").readText())
+        for (latitude in -12_077..-12_035 step 2) {
+            for (longitude in -77_105..-77_060 step 2) {
+                val fix = GeoCoordinates(latitude / 1000.0, longitude / 1000.0, 12.0)
+                assertEquals(complete.findReference(fix), catalog.findReference(fix))
+            }
+        }
+    }
+
+    @Test
     fun preciseFixResolvesNamedAreaFromBundledCatalog() {
         assertEquals("Dentro de la Ciudad Universitaria · Biblioteca Central Pedro Zulen",
             catalog.findReference(GeoCoordinates(lat = -12.0557652, lon = -77.0856745, accuracyMeters = 5.0)))

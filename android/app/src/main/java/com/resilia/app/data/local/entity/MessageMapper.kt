@@ -11,6 +11,8 @@ import com.resilia.app.data.local.hash.MessageContentHasher
 import com.resilia.app.data.local.model.LocalMessageStatus
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 object MessageMapper {
 
@@ -21,6 +23,7 @@ object MessageMapper {
         receivedFromPeerId: String?,
         isLocalOrigin: Boolean,
         incrementHop: Boolean = true,
+        knownContentHash: String? = null,
     ): MessageEntity {
         val msg = packet.message
         val effectiveHopCount = if (isLocalOrigin) 0 else packet.transit.hopCount + if (incrementHop) 1 else 0
@@ -28,7 +31,7 @@ object MessageMapper {
         val signatureString = msg.signature?.let {
             ResiliaJson.codec.encodeToString(MessageSignature.serializer(), it)
         }
-        val contentHash = MessageContentHasher.computeContentHash(msg)
+        val contentHash = knownContentHash ?: MessageContentHasher.computeContentHash(msg)
 
         return MessageEntity(
             id = msg.id,
@@ -46,7 +49,9 @@ object MessageMapper {
             minHopCount = effectiveHopCount,
             localStatus = localStatus.name,
             receivedAt = receivedAtIso,
-            receivedFrom = receivedFromPeerId
+            receivedFrom = receivedFromPeerId,
+            receiptTargetId = if (msg.type == ResiliaMessageType.DELIVERY_RECEIPT)
+                (msg.payload["message_id"] as? JsonPrimitive)?.contentOrNull else null,
         )
     }
 
