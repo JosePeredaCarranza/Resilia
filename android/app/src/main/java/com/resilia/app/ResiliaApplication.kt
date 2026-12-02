@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.awaitCancellation
 import com.resilia.app.data.local.ResiliaDatabase
 import com.resilia.app.data.local.ReportPhotos
 import com.resilia.app.data.local.CampusLocationCatalog
@@ -37,6 +38,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.update
 
 class ResiliaApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -57,6 +63,7 @@ class ResiliaApplication : Application() {
             CampusLocationCatalog(it.readText())
         }
     }
+    @Volatile private var lastSosPosition: SosPosition? = null
     val reportPhotos by lazy { ReportPhotos(this) }
     val senderId by lazy { InstallationIdentity.read(this) }
     val trust by lazy { MobileTrustVerifier(FileTrustedKeyStore(File(noBackupFilesDir, "trusted-keys.json"))) }
@@ -71,16 +78,24 @@ class ResiliaApplication : Application() {
             locationProvider = { reportLocation.read() })
     }
 
-    suspend fun findSosPosition(waitMillis: Long): SosPosition? {
-        val fix = reportLocation.read(waitMillis) ?: return null
+    suspend fun findSosPosition(waitMillis: Long, refresh: Boolean): SosPosition? {
+        val fix = reportLocation.read(waitMillis, refresh) ?: return null
+        lastSosPosition?.takeIf { it.coordinates == fix }?.let { return it }
         val reference = withContext(Dispatchers.IO) { runCatching { campusCatalog.findReference(fix) }.getOrNull() }
-        return SosPosition(fix, reference)
+        return SosPosition(fix, reference).also { lastSosPosition = it }
     }
+    private val nodeApi by lazy { NodeSyncApi(BuildConfig.AUTH_BASE_URL) }
+    val communityAlerts by lazy { CommunityAlertSync(database, nodeApi, BuildConfig.AUTH_BASE_URL.trimEnd('/')) }
     val synchronizer by lazy {
-        HttpSynchronizer(database, messages, sessions, NodeSyncApi(BuildConfig.AUTH_BASE_URL), trust,
-            preferences, senderId, BuildConfig.AUTH_BASE_URL.trimEnd('/'))
+        HttpSynchronizer(database, messages, sessions, nodeApi, trust,
+            preferences, senderId, BuildConfig.AUTH_BASE_URL.trimEnd('/'),
+            scheduleUploadRetry = scheduler::retryUploadAt)
     }
     val scheduler by lazy { SyncScheduler(this) }
+    private val storedMessageChanges by lazy {
+        database.integrationDao().observeMessageRevision().distinctUntilChanged()
+            .shareIn(applicationScope, SharingStarted.WhileSubscribed(), replay = 1)
+    }
     val mesh by lazy {
         val store = RoomMessageStore(database, messages, mayRelay = ResourcePolicy(preferences)::mayRelay)
         val clock = Clock.systemUTC()
@@ -88,12 +103,32 @@ class ResiliaApplication : Application() {
             P2pEngine(id, store, NearbyEngineTransport(transport), InventoryPlanner(), MessagePrioritizer(),
                 PropagationPolicy(clock), ReceiveMessageUseCase(store, ContentHasher(), PacketValidator(clock)) {
                     trust.verificationFor(it)
-                })
-        }, applicationScope)
+                }, announceReceiptsOnReceive = false)
+        }, applicationScope, storedMessageChanges)
+    }
+
+    private val communityObservers = MutableStateFlow(0)
+
+    suspend fun watchCommunityAlerts() {
+        communityObservers.update { it + 1 }
+        try { awaitCancellation() }
+        finally { communityObservers.update { it - 1 } }
+    }
+
+    private suspend fun pollCommunityAlerts() {
+        combine(sessions.current, network.activeNetwork, communityObservers.map { it > 0 }.distinctUntilChanged()) {
+            session, active, watching -> if (watching) session to active else null to null
+        }
+            .distinctUntilChanged { first, second ->
+                first.first?.access_token == second.first?.access_token && first.second == second.second
+            }.collectLatest { (session, active) ->
+                if (session != null && active != null) communityAlerts.watch(session)
+            }
     }
 
     override fun onCreate() {
         super.onCreate()
+        applicationScope.launch { pollCommunityAlerts() }
         applicationScope.launch { runCatching { trustRefresh.await() } }
         applicationScope.launch {
             retryRevocations()
@@ -109,9 +144,14 @@ class ResiliaApplication : Application() {
             }
         }
         applicationScope.launch {
-            database.integrationDao().observeIds().distinctUntilChanged().collect {
-                if (sessions.current.value != null) scheduler.request()
-            }
+            sessions.current.distinctUntilChanged { first, second -> first?.access_token == second?.access_token }
+                .collectLatest { session ->
+                    if (session == null) return@collectLatest
+                    storedMessageChanges.conflate().collect {
+                        scheduler.requestUpload()
+                        if (synchronizer.uploadPending(session).isFailure) scheduler.retry()
+                    }
+                }
         }
         applicationScope.launch {
             network.changes.collect {
@@ -125,12 +165,7 @@ class ResiliaApplication : Application() {
             val notifier = EmergencyNotifications(this@ResiliaApplication, mobileSettings)
             sessions.current.map { it?.user?.id }.distinctUntilChanged().collectLatest { owner ->
                 if (owner == null) return@collectLatest
-                var known: Set<String>? = null
-                messages.observeStoredMessages().collect { stored ->
-                    val received = stored.filter { !it.isLocalOrigin && it.message.originId != owner }
-                    known?.let { ids -> notifier.show(received.filter { it.message.id !in ids }) }
-                    known = received.mapTo(mutableSetOf()) { it.message.id }
-                }
+                notifier.observe(owner, communityAlerts.observeEmergencyNotices(owner))
             }
         }
     }

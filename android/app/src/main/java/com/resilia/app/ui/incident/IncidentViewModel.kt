@@ -72,18 +72,24 @@ internal class IncidentViewModel(
                 draft.isSpreading?.let { append(" · Peligro expandiéndose: ").append(if (it) "Sí" else "No") }
             }
             val result = create.execute(LocalCreationRequest.Incident(description = description))
-            mutableState.value = when (result) {
+            when (result) {
                 is LocalCreationResult.Success -> {
-                    val photoSaved = try {
-                        draft.photo?.let { photos.save(result.packet.message.id, it) }
-                        true
-                    } catch (_: IOException) { false }
-                    catch (_: SecurityException) { false }
-                    val detail = if (photoSaved) "" else " No se pudo guardar la foto."
-                    draft.copy(submitting = false, saved = true,
-                        feedback = "Reporte guardado en este dispositivo.$detail")
+                    val message = "Reporte guardado en este dispositivo."
+                    val photo = draft.photo
+                    val confirmed = draft.copy(submitting = false, saved = true,
+                        feedback = if (photo == null) message else "$message Guardando foto…")
+                    mutableState.value = confirmed
+                    if (photo != null) {
+                        val detail = try {
+                            photos.save(result.packet.message.id, photo)
+                            ""
+                        } catch (_: IOException) { " No se pudo guardar la foto." }
+                        catch (_: SecurityException) { " No se pudo guardar la foto." }
+                        mutableState.compareAndSet(confirmed, confirmed.copy(feedback = message + detail))
+                    }
                 }
-                is LocalCreationResult.Failure -> draft.copy(submitting = false, feedback = result.reason)
+                is LocalCreationResult.Failure ->
+                    mutableState.value = draft.copy(submitting = false, feedback = result.reason)
             }
         }
     }

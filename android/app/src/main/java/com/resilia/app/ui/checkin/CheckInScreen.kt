@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.resilia.app.R
 import com.resilia.app.ui.components.AppText
 import com.resilia.app.ui.components.FeatureButton
-import com.resilia.app.ui.components.FeatureHeader
+import com.resilia.app.ui.components.EmergencyHeader
 import com.resilia.app.ui.components.FeatureMessage
 import com.resilia.app.ui.theme.ResiliaColors
 
@@ -52,9 +52,7 @@ fun CheckInScreen(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().background(ResiliaColors.AppBackground)) {
-        FeatureHeader("Check-in / Estado personal", onBack,
-            modifier = Modifier.background(ResiliaColors.Card).statusBarsPadding().padding(top = 8.dp),
-            fontFamily = checkInFont)
+        EmergencyHeader("Check-in / Estado personal", onBack, ResiliaColors.Card, fontFamily = checkInFont)
         Box(Modifier.weight(1f)) {
             CheckInLandscape(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(280.dp))
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())

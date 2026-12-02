@@ -45,6 +45,14 @@ data class SentItem(val packet: ResiliaPacket, val node: NodeReceipt)
 
 @Serializable
 data class SentResponse(val protocol_version: Int, val items: List<SentItem>,
+    val next_cursor: String, val has_more: Boolean, val receipt_revision: String? = null)
+
+@Serializable
+data class CommunityAlert(val report_id: String, val type: String, val priority: String,
+    val published_at: String, val expires_at: String)
+
+@Serializable
+data class CommunityAlertsResponse(val protocol_version: Int, val items: List<CommunityAlert>,
     val next_cursor: String, val has_more: Boolean)
 
 class SyncHttpException(val code: Int) : IOException(
@@ -64,7 +72,9 @@ class NodeSyncApi(
     private val mediaType = "application/json; charset=utf-8".toMediaType()
 
     suspend fun upload(token: String, batch: UploadBatch): UploadResponse {
-        val response = decode<UploadResponse>(post("/v1/messages/batch", token, json.encodeToString(batch)))
+        val body = json.encodeToString(batch).toByteArray(Charsets.UTF_8)
+        requireResponse(body.size <= 256 * 1024)
+        val response = decode<UploadResponse>(post("/v1/messages/batch", token, body.toRequestBody(mediaType)))
         requireResponse(response.protocol_version == 1 && response.batch_id == batch.batch_id &&
             response.receiver_id.isNotBlank() && response.receiver_id.length <= 128 &&
             response.results.size == batch.messages.size)
@@ -108,19 +118,38 @@ class NodeSyncApi(
         val ids = page.items.map { it.packet.message.id }
         requireResponse(page.protocol_version == 1 && ids.size <= 50 && ids.distinct().size == ids.size &&
             page.next_cursor.length in 1..1024 && (!page.has_more || page.next_cursor != cursor))
+        requireResponse(page.receipt_revision == null || page.receipt_revision == "0" || isUuid4(page.receipt_revision))
         page.items.forEach { validateReceipt(it.node, "ACK_NODE") }
         return page
     }
 
-    private suspend fun getPage(path: String, token: String, cursor: String?): String {
+    suspend fun communityAlerts(token: String, cursor: String?, waitMillis: Int = 0): CommunityAlertsResponse {
+        val page = decode<CommunityAlertsResponse>(getPage("/v1/sync/alerts", token, cursor, waitMillis))
+        val ids = page.items.map { it.report_id }
+        requireResponse(page.protocol_version == 1 && ids.size <= 50 && ids.distinct().size == ids.size &&
+            page.next_cursor.length in 1..1024 && (!page.has_more || page.next_cursor != cursor))
+        page.items.forEach {
+            val validTimes = runCatching {
+                Instant.parse(it.expires_at) > Instant.parse(it.published_at)
+            }.getOrDefault(false)
+            requireResponse(isUuid4(it.report_id) && it.type in setOf("SOS", "INCIDENT") &&
+                it.priority in setOf("P1", "P2", "P3", "P4", "P5") && validTimes)
+        }
+        return page
+    }
+
+    private suspend fun getPage(path: String, token: String, cursor: String?, waitMillis: Int = 0): String {
         val url = (base + path).toHttpUrl().newBuilder().addQueryParameter("limit", "50")
         cursor?.let { url.addQueryParameter("cursor", it) }
+        if (waitMillis > 0) url.addQueryParameter("wait_ms", waitMillis.toString())
         return execute(Request.Builder().url(url.build()).header("Authorization", "Bearer $token").get().build())
     }
 
     private suspend fun post(path: String, token: String, body: String): String =
-        execute(Request.Builder().url(base + path).header("Authorization", "Bearer $token")
-            .post(body.toRequestBody(mediaType)).build())
+        post(path, token, body.toRequestBody(mediaType))
+
+    private suspend fun post(path: String, token: String, body: RequestBody): String =
+        execute(Request.Builder().url(base + path).header("Authorization", "Bearer $token").post(body).build())
 
     private suspend fun execute(request: Request): String = suspendCancellableCoroutine { continuation ->
         val call = client.newCall(request)

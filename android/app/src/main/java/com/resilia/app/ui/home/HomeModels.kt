@@ -25,6 +25,7 @@ data class HomeMessage(
     val type: ResiliaMessageType? = null,
     val summary: String = "",
     val createdAt: Instant? = null,
+    val canOpenDetails: Boolean = true,
 )
 
 data class HomeMessages(

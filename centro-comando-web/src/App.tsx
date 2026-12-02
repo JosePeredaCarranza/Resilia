@@ -1,5 +1,5 @@
 // src/App.tsx
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { DashboardStats } from './components/DashboardStats.tsx';
 import { MapPanel } from './components/MapPanel.tsx';
@@ -64,6 +64,7 @@ function App() {
 
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const pageRequest = useRef<AbortController | null>(null);
   const [statusBanner, setStatusBanner] = useState<{ kind: string; message: string } | null>(
     servicesInitError ? { kind: 'other', message: servicesInitError } : null,
   );
@@ -74,6 +75,7 @@ function App() {
   }, []);
 
   useEffect(() => {
+    pageRequest.current?.abort();
     if (demoMode || !services || !session) return;
     if (!canReadReports(session.user)) return;
 
@@ -85,15 +87,21 @@ function App() {
       if (controller.signal.aborted) return;
       setLoading(true);
       setStatusBanner(null);
+      setNextCursor(null);
+      setSummary(null);
+      const summaryRequest = services.reports.summary(filters, controller.signal).then(
+        (totals) => {
+          if (!controller.signal.aborted) setSummary(totals);
+        },
+        (err: unknown) => {
+          if (!controller.signal.aborted) setStatusBanner(formatError(err));
+        },
+      );
       try {
-        const [page, totals] = await Promise.all([
-          services.reports.list({ ...filters, limit: PAGE_LIMIT }, controller.signal),
-          services.reports.summary(filters, controller.signal),
-        ]);
+        const page = await services.reports.list({ ...filters, limit: PAGE_LIMIT }, controller.signal);
         if (controller.signal.aborted) return;
         const merged = mergeReportPages([], page.items);
         setItems(merged.items);
-        setSummary(totals);
         setNextCursor(page.next_cursor);
         setConflictCount(merged.conflicts.length);
       } catch (err) {
@@ -102,9 +110,13 @@ function App() {
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
+      await summaryRequest;
     })();
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      pageRequest.current?.abort();
+    };
   }, [session, filterType, demoMode, reloadKey]);
 
   const handleLogin = async (event: FormEvent) => {
@@ -125,6 +137,7 @@ function App() {
   };
 
   const handleLogout = () => {
+    pageRequest.current?.abort();
     services?.auth.logout();
     setSession(null);
     if (!demoMode) {
@@ -136,6 +149,7 @@ function App() {
   };
 
   const handleToggleDemo = () => {
+    pageRequest.current?.abort();
     if (!demoMode) {
       const demoItems = createInitialDemoReports();
       setDemoMode(true);
@@ -167,11 +181,14 @@ function App() {
   };
 
   const handleLoadMore = async () => {
-    if (!services || !nextCursor || demoMode || loadingMore) return;
+    if (!services || !nextCursor || demoMode || loading || pageRequest.current) return;
+    const controller = new AbortController();
+    pageRequest.current = controller;
     const filters = filterType === 'ALL' ? {} : { type: filterType };
     setLoadingMore(true);
     try {
-      const page = await services.reports.list({ ...filters, limit: PAGE_LIMIT, cursor: nextCursor });
+      const page = await services.reports.list({ ...filters, limit: PAGE_LIMIT, cursor: nextCursor }, controller.signal);
+      if (controller.signal.aborted) return;
       setItems((prev) => {
         if (page.items.length === 0) return prev;
         const merged = mergeReportPages(prev, page.items);
@@ -180,9 +197,12 @@ function App() {
       });
       setNextCursor(page.next_cursor);
     } catch (err) {
-      setStatusBanner(formatError(err));
+      if (!controller.signal.aborted) setStatusBanner(formatError(err));
     } finally {
-      setLoadingMore(false);
+      if (pageRequest.current === controller) {
+        pageRequest.current = null;
+        setLoadingMore(false);
+      }
     }
   };
 
@@ -191,6 +211,7 @@ function App() {
     [demoMode, filterType, items],
   );
   const selectedReport = resolveSelectedReport(visibleItems, selectedId);
+  const selectReport = useCallback((item: ReportItem) => setSelectedId(item.message.id), []);
   const roleAllowed = session ? canReadReports(session.user) : false;
 
   return (
@@ -243,7 +264,10 @@ function App() {
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <select
             value={filterType}
-            onChange={(e) => setFilterType(e.target.value as MessageType | 'ALL')}
+              onChange={(e) => {
+                pageRequest.current?.abort();
+                setFilterType(e.target.value as MessageType | 'ALL');
+              }}
             style={{
               backgroundColor: '#FFFFFF',
               color: '#1E293B',
@@ -264,7 +288,10 @@ function App() {
           {!demoMode && session && roleAllowed && (
             <button
               type="button"
-              onClick={() => setReloadKey((k) => k + 1)}
+              onClick={() => {
+                pageRequest.current?.abort();
+                setReloadKey((k) => k + 1);
+              }}
               disabled={loading}
               style={{
                 backgroundColor: '#FFFFFF',
@@ -436,11 +463,15 @@ function App() {
           <>
             <DashboardStats items={visibleItems} summary={summary} />
             <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1.75fr', gap: '22px' }}>
-              <MapPanel selectedReport={selectedReport} />
+              <MapPanel
+                items={visibleItems}
+                selectedReport={selectedReport}
+                onSelect={selectReport}
+              />
               <MessagesTable
                 items={visibleItems}
                 selectedId={selectedReport?.message.id}
-                onSelect={(item) => setSelectedId(item.message.id)}
+                onSelect={selectReport}
                 hasMore={!demoMode && nextCursor !== null}
                 loadingMore={loadingMore}
                 onLoadMore={handleLoadMore}

@@ -1,6 +1,9 @@
 package com.resilia.app.ui
 
 import android.app.ActivityManager
+import android.net.ConnectivityManager
+import android.os.Build
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
@@ -28,7 +31,7 @@ class MobileNodeFlowTest {
         assumeTrue(arguments.getString("nodeIntegration") == "true")
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         (NearbyPermissionsHelper.getRequiredPermissions().toList() +
-            if (android.os.Build.VERSION.SDK_INT >= 33) listOf(android.Manifest.permission.POST_NOTIFICATIONS) else emptyList())
+            if (Build.VERSION.SDK_INT >= 33) listOf(android.Manifest.permission.POST_NOTIFICATIONS) else emptyList())
             .forEach { automation.grantRuntimePermission("com.resilia.app", it) }
         if (arguments.getString("phase") == "resume") {
             waitHome()
@@ -36,6 +39,7 @@ class MobileNodeFlowTest {
             val saved = runBlocking { app.database.integrationDao().allMessages() }
             assertTrue(saved.any { it.type == "SOS" && it.ackNode })
             assertTrue(saved.any { it.type == "CHECK_IN" && it.ackNode })
+            assertTrue(saved.any { it.type == "INCIDENT" && it.ackNode })
             assertNotNull(runBlocking { app.sessions.restore() })
             verifyBackgroundService()
             compose.onNodeWithText("Perfil").performClick()
@@ -51,10 +55,44 @@ class MobileNodeFlowTest {
         compose.onAllNodes(hasSetTextAction())[1].performTextInput(password)
         compose.onAllNodes(hasSetTextAction())[1].performImeAction()
         waitHome()
-        compose.onNodeWithText("SOS").performClick()
-        compose.onNodeWithText("ENVIAR SOS AHORA").assertIsDisplayed().performClick()
+        val offlineFirst = arguments.getString("offlineFirst") == "true"
+        if (offlineFirst) assumeTrue(Build.HARDWARE == "ranchu")
+        try {
+            if (offlineFirst) {
+                setEmulatorNetwork(enabled = false)
+                val connectivity = app.getSystemService(ConnectivityManager::class.java)
+                compose.waitUntil(15_000) { connectivity.activeNetwork == null }
+            }
+            createReports()
+            if (offlineFirst) {
+                val rows = runBlocking { app.database.integrationDao().allMessages() }
+                assertEquals(
+                    setOf(ResiliaMessageType.SOS.name, ResiliaMessageType.CHECK_IN.name, ResiliaMessageType.INCIDENT.name),
+                    rows.filterNot { it.ackNode }.map { it.type }.toSet(),
+                )
+            }
+        } finally {
+            if (offlineFirst) setEmulatorNetwork(enabled = true)
+        }
+        compose.waitUntil(40_000) {
+            runBlocking {
+                val rows = app.database.integrationDao().allMessages()
+                rows.any { it.type == ResiliaMessageType.SOS.name && it.ackNode } &&
+                    rows.any { it.type == ResiliaMessageType.CHECK_IN.name && it.ackNode } &&
+                    rows.any { it.type == ResiliaMessageType.INCIDENT.name && it.ackNode }
+            }
+        }
+        compose.activityRule.scenario.recreate()
+        waitHome()
+        assertNotNull(runBlocking { app.sessions.restore() })
+        verifyBackgroundService()
+    }
+
+    private fun createReports() {
+        compose.onNodeWithText("PEDIR AUXILIO SOS").performClick()
+        compose.onNodeWithText("ENVIAR SOS AHORA", substring = true).performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Alerta SOS guardada").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Cerrar y volver al inicio").performScrollTo().performClick()
+        compose.onNodeWithText("Cerrar").performClick()
         compose.onNodeWithText("REPORTAR MI ESTADO").performClick()
         compose.onNodeWithContentDescription(PersonalStatus.SAFE.condition).performClick()
         compose.onNodeWithText("REGISTRAR MI ESTADO").performClick()
@@ -74,18 +112,15 @@ class MobileNodeFlowTest {
             compose.onAllNodesWithText("Reporte guardado en este dispositivo.").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription("Volver").performClick()
-        compose.waitUntil(40_000) {
-            runBlocking {
-                val rows = app.database.integrationDao().allMessages()
-                rows.any { it.type == ResiliaMessageType.SOS.name && it.ackNode } &&
-                    rows.any { it.type == ResiliaMessageType.CHECK_IN.name && it.ackNode } &&
-                    rows.any { it.type == ResiliaMessageType.INCIDENT.name && it.ackNode }
-            }
+    }
+
+    private fun setEmulatorNetwork(enabled: Boolean) {
+        val action = if (enabled) "enable" else "disable"
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        for (service in listOf("wifi", "data")) {
+            ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("svc $service $action"))
+                .bufferedReader().use { it.readText() }
         }
-        compose.activityRule.scenario.recreate()
-        waitHome()
-        assertNotNull(runBlocking { app.sessions.restore() })
-        verifyBackgroundService()
     }
 
     private fun waitHome() {

@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -91,7 +92,7 @@ class SosViewModelTest {
     fun unErrorDeGpsNoImpideMostrarElResumenDelSos() = runTest(dispatcher) {
         val repo = MessageRepository(FakeMessageDao())
         val useCase = CreateLocalMessageUseCase(repo, originIdProvider = { "android-test-01" })
-        val viewModel = SosViewModel(useCase, repo, findPosition = { error("GPS no disponible") })
+        val viewModel = SosViewModel(useCase, repo, findPosition = { _, _ -> error("GPS no disponible") })
 
         viewModel.enviarSos()
         advanceUntilIdle()
@@ -101,11 +102,11 @@ class SosViewModelTest {
     }
 
     @Test
-    fun previewAceptaUnaLecturaLentaSinRetrasarElGuardadoDelSos() = runTest(dispatcher) {
+    fun previewAceptaUnaLecturaLentaYElEnvioEsperaUnSegundo() = runTest(dispatcher) {
         val repo = MessageRepository(FakeMessageDao())
         val useCase = CreateLocalMessageUseCase(repo, originIdProvider = { "android-test-01" })
         val position = SosPosition(GeoCoordinates(-12.05563, -77.08566, 5.0), null)
-        val viewModel = SosViewModel(useCase, repo, findPosition = {
+        val viewModel = SosViewModel(useCase, repo, findPosition = { _, _ ->
             delay(3_000)
             position
         })
@@ -117,9 +118,15 @@ class SosViewModelTest {
         assertEquals(position, viewModel.state.value.position)
 
         viewModel.enviarSos()
-        advanceTimeBy(2_501)
-        assertEquals("CONFIRMACION", viewModel.state.value.pantallaActual)
-        assertFalse(viewModel.state.value.isSubmitting)
+        advanceTimeBy(999)
+        assertTrue(viewModel.state.value.isSubmitting)
+        advanceTimeBy(1)
+        testScheduler.runCurrent()
+
+        val state = viewModel.state.value
+        assertEquals("CONFIRMACION", state.pantallaActual)
+        assertFalse(state.isSubmitting)
+        assertEquals(null, requireNotNull(state.selectedMessage).message.payload.reportCoordinates())
     }
 
     @Test
@@ -129,7 +136,7 @@ class SosViewModelTest {
         val coordinates = GeoCoordinates(lat = -12.0557652, lon = -77.0856745, accuracyMeters = 5.0)
         val place = "Dentro de la Ciudad Universitaria · Biblioteca Central Pedro Zulen"
         val position = SosPosition(coordinates, place)
-        val viewModel = SosViewModel(useCase, repo, findPosition = { position })
+        val viewModel = SosViewModel(useCase, repo, findPosition = { _, _ -> position })
 
         viewModel.irAFormulario()
         viewModel.updateReferencia("Segundo piso")
@@ -152,6 +159,25 @@ class SosViewModelTest {
     }
 
     @Test
+    fun actualizarUbicacionPideUnaLecturaNuevaAunqueDemoreMasQueLaVistaPrevia() = runTest(dispatcher) {
+        val position = SosPosition(GeoCoordinates(-12.05563, -77.08566, 5.0), null)
+        val viewModel = SosViewModel(findPosition = { waitMillis, refresh ->
+            assertTrue(refresh)
+            assertEquals(30_000L, waitMillis)
+            delay(25_000)
+            position
+        })
+
+        viewModel.updateLocation(allowed = true, refresh = true)
+        advanceTimeBy(24_999)
+        assertTrue(viewModel.state.value.isFindingPosition)
+        advanceUntilIdle()
+
+        assertEquals(position, viewModel.state.value.position)
+        assertFalse(viewModel.state.value.isFindingPosition)
+    }
+
+    @Test
     fun navegacionEntrePantallasSosCambiaEstadoCorrectamente() = runTest(dispatcher) {
         val viewModel = SosViewModel()
 
@@ -169,6 +195,14 @@ class SosViewModelTest {
         var savedEntity: MessageEntity? = null
 
         override fun observeAllMessages(): Flow<List<MessageEntity>> = observation ?: flowOf(listOfNotNull(savedEntity))
+        override fun observeById(id: String) = observeAllMessages().map { rows -> rows.firstOrNull { it.id == id } }
+        override fun observeVisibleMessages(owner: String) = observeAllMessages().map { rows ->
+            rows.filter { it.originId == owner || it.receivedFrom != null }
+        }
+        override fun observeIncomingEmergencyIds(owner: String) = observeAllMessages().map { rows ->
+            rows.filter { it.receivedFrom != null && it.originId != owner && it.type in setOf("NOTICE", "SOS", "INCIDENT") }
+                .map { it.id }
+        }
         override suspend fun getById(id: String): MessageEntity? = savedEntity?.takeIf { it.id == id }
         override suspend fun insertMessageIfAbsent(message: MessageEntity): Long {
             savedEntity = message

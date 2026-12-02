@@ -10,12 +10,18 @@ import com.resilia.app.data.repository.StoredMessage
 import com.resilia.app.ui.home.byPriority
 import com.resilia.app.ui.home.toCard
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -23,6 +29,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.Instant
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class OfflineDataViewModel(
     private val messageRepository: MessageRepository,
     private val preferencesStore: OfflinePreferencesStore,
@@ -49,41 +56,44 @@ class OfflineDataViewModel(
             } }
         }
         viewModelScope.launch {
-            val stored = messageRepository.observeStoredMessages()
-            val visible = ownerId?.let { accounts ->
-                combine(stored, accounts) { messages, owner ->
-                    messages.filter { it.isVisibleTo(owner) }
-                }
-            } ?: stored
-            val clock = flow {
-                while (true) {
-                    emit(Instant.now())
-                    delay(60_000)
-                }
+            _state.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { visible ->
+                if (visible) observeMessages(ownerId)
             }
-            val measuredMessages = visible.map { messages ->
-                val usedBytes = messages.sumOf { stored ->
-                    Json.encodeToString(stored.message).toByteArray(Charsets.UTF_8).size.toLong()
-                }
-                messages to usedBytes
-            }
+        }
+    }
 
-            combine(measuredMessages, preferencesStore.enabledResources, clock) {
-                (messages, usedBytes), enabledSet, now ->
-                buildUiState(messages, enabledSet, now, usedBytes)
-            }.collect { computed ->
-                _state.update { current ->
-                    computed.copy(
-                        lastSyncedAt = current.lastSyncedAt,
-                        syncStatus = if (current.syncStatus == OfflineSyncStatus.SYNCING) {
-                            OfflineSyncStatus.SYNCING
-                        } else {
-                            computed.syncStatus
-                        },
-                        feedbackMessage = current.feedbackMessage,
-                        errorMessage = current.errorMessage
-                    )
-                }
+    private suspend fun observeMessages(ownerId: Flow<String?>?) {
+        val visible = ownerId?.distinctUntilChanged()?.flatMapLatest { owner ->
+            if (owner == null) flowOf(emptyList()) else messageRepository.observeVisibleMessages(owner)
+        } ?: messageRepository.observeStoredMessages()
+        val clock = flow {
+            while (true) {
+                emit(Instant.now())
+                delay(60_000)
+            }
+        }
+        val measuredMessages = visible.map { messages ->
+            val usedBytes = messages.sumOf { stored ->
+                Json.encodeToString(stored.message).toByteArray(Charsets.UTF_8).size.toLong()
+            }
+            messages to usedBytes
+        }
+
+        combine(measuredMessages, preferencesStore.enabledResources, clock) {
+            (messages, usedBytes), enabledSet, now ->
+            buildUiState(messages, enabledSet, now, usedBytes)
+        }.flowOn(Dispatchers.Default).collect { computed ->
+            _state.update { current ->
+                computed.copy(
+                    lastSyncedAt = current.lastSyncedAt,
+                    syncStatus = if (current.syncStatus == OfflineSyncStatus.SYNCING) {
+                        OfflineSyncStatus.SYNCING
+                    } else {
+                        computed.syncStatus
+                    },
+                    feedbackMessage = current.feedbackMessage,
+                    errorMessage = current.errorMessage
+                )
             }
         }
     }
@@ -142,7 +152,7 @@ class OfflineDataViewModel(
         val isPending: (StoredMessage) -> Boolean = {
             it.isLocalOrigin && !it.acknowledgedByNode &&
                 it.status != LocalMessageStatus.EXPIRED && it.status != LocalMessageStatus.REJECTED &&
-                Instant.parse(it.message.expiresAt) > now
+                it.expiresAt > now
         }
         val notices = messages.filter { it.message.type == ResiliaMessageType.NOTICE }
         val emergencies = messages.filter {

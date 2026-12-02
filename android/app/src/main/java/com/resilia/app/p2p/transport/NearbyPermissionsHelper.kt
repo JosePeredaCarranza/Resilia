@@ -8,7 +8,7 @@ import androidx.core.content.ContextCompat
 
 object NearbyPermissionsHelper {
     fun getRequiredPermissions(sdkInt: Int = Build.VERSION.SDK_INT): Array<String> {
-        return when {
+        val permissions = when {
             sdkInt >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
                 Manifest.permission.BLUETOOTH_SCAN,
                 Manifest.permission.BLUETOOTH_ADVERTISE,
@@ -30,6 +30,7 @@ object NearbyPermissionsHelper {
                 Manifest.permission.ACCESS_COARSE_LOCATION
             )
         }
+        return if (sdkInt >= 37) permissions + Manifest.permission.ACCESS_LOCAL_NETWORK else permissions
     }
 
     fun hasAllPermissions(context: Context, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =

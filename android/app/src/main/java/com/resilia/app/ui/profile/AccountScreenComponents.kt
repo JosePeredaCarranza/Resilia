@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
@@ -17,14 +16,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.resilia.app.R
 import com.resilia.app.ui.components.AppText
+import com.resilia.app.ui.components.FeatureBackButton
 import com.resilia.app.ui.components.SvgImage
 import com.resilia.app.ui.theme.LocalResiliaDark
 import com.resilia.app.ui.theme.ResiliaColors
@@ -57,10 +55,7 @@ internal fun AccountScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            IconButton(onBack, modifier = Modifier.semantics { contentDescription = "Volver" }) {
-                SvgImage(R.raw.account_back, Modifier.size(26.dp),
-                    colorFilter = if (dark) null else ColorFilter.tint(ResiliaColors.BrandText))
-            }
+            FeatureBackButton(onBack)
             AppText(title, 20f, modifier = Modifier.weight(1f).semantics { heading() }, weight = FontWeight.Bold)
             SvgImage(R.raw.account_brand, Modifier.size(25.dp, 20.dp))
             AppText("RESILIA", 14f, weight = FontWeight.Bold)

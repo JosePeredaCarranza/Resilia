@@ -1,6 +1,7 @@
 package com.resilia.app.ui
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,10 +11,14 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.resilia.app.data.auth.AuthUser
+import com.resilia.app.domain.creation.GeoCoordinates
 import com.resilia.app.ui.checkin.*
 import com.resilia.app.ui.home.HomeUiState
 import com.resilia.app.ui.navigation.MainScreens
 import com.resilia.app.ui.offline.*
+import com.resilia.app.ui.sos.SosLocationCard
+import com.resilia.app.ui.sos.SosPosition
+import com.resilia.app.ui.sos.SosViewModel
 import com.resilia.app.ui.theme.RESILIATheme
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -23,6 +28,30 @@ import org.junit.Test
 
 class AssignedScreensTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun sosLocationRefreshReplacesTheShownReference() {
+        val initial = SosPosition(GeoCoordinates(-12.0557652, -77.0856745, 5.0), "Biblioteca Central Pedro Zulen")
+        val updated = SosPosition(GeoCoordinates(-12.0594961, -77.07757, 5.0), "A unos 200 m de Puerta 2")
+        val viewModel = SosViewModel(findPosition = { _, refresh -> if (refresh) updated else initial })
+        var locationServiceOff by mutableStateOf(false)
+        compose.setContent {
+            val state by viewModel.state.collectAsState()
+            RESILIATheme {
+                SosLocationCard(state, permissionHint = false, locationEnabled = !locationServiceOff,
+                    locationServiceOff = locationServiceOff,
+                    onRefresh = { viewModel.updateLocation(allowed = true, refresh = true) })
+            }
+        }
+        compose.runOnIdle { viewModel.updateLocation(allowed = true) }
+        compose.onNodeWithText("Biblioteca Central Pedro Zulen").assertIsDisplayed()
+        compose.onNodeWithText("Actualizar").performClick()
+        compose.onNodeWithText("A unos 200 m de Puerta 2").assertIsDisplayed()
+
+        compose.runOnIdle { locationServiceOff = true }
+        compose.onNodeWithText("Activar ubicación").assertIsDisplayed()
+        compose.onNodeWithText("Activa la ubicación del teléfono o escribe una referencia.").assertIsDisplayed()
+    }
 
     @Test
     fun navigationRetainsCheckInSelectionAndOfflineStartsEmptyWithoutSendingData() {

@@ -70,7 +70,7 @@ internal fun SettingsScreen(store: MobileSettingsStore, onBack: () -> Unit) {
         confirmButton = { TextButton(onClick = { showLanguage = false }) { Text("Cerrar") } })
 
     Column(Modifier.fillMaxSize()) {
-        FeatureHeader("Configuración", onBack, backIcon = R.raw.settings_back, trailing = {
+        FeatureHeader("Configuración", onBack, trailing = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SvgImage(R.raw.settings_brand, Modifier.size(29.dp, 18.dp))
                 AppText("RESILIA", 17f, weight = FontWeight.Bold)

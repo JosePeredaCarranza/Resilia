@@ -175,7 +175,16 @@ class P2pFrameCodec {
                 ByteBuffer.wrap(bytes)
             ).toString()
         ).jsonObject
+        return decodeObject(root)
+    }
 
+    internal fun decodeObjectOrNull(root: JsonObject): P2pEnvelope? = try {
+        decodeObject(root)
+    } catch (_: RuntimeException) {
+        null
+    }
+
+    private fun decodeObject(root: JsonObject): P2pEnvelope {
         onlyKeys(
             root,
             setOf(

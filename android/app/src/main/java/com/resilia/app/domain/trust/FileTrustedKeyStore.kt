@@ -30,10 +30,13 @@ class FileTrustedKeyStore(private val file: File) : TrustedKeyStore {
     }.getOrNull()
 }
 
-fun MobileTrustVerifier.verificationFor(message: ResiliaMessage): SignatureVerification = when (verify(message)) {
-    TrustVerificationStatus.UNSIGNED -> SignatureVerification.UNVERIFIED
-    TrustVerificationStatus.UNVERIFIED_KEY -> SignatureVerification.UNVERIFIED_KEY
-    TrustVerificationStatus.INVALID_SIGNATURE -> SignatureVerification.INVALID_SIGNATURE
-    TrustVerificationStatus.VERIFIED -> if (isAuthorizedInstitutionalMessage(message)) SignatureVerification.VERIFIED_AUTHORIZED
-        else SignatureVerification.VERIFIED
+fun MobileTrustVerifier.verificationFor(message: ResiliaMessage): SignatureVerification {
+    val (status, authorized) = check(message)
+    return when (status) {
+        TrustVerificationStatus.UNSIGNED -> SignatureVerification.UNVERIFIED
+        TrustVerificationStatus.UNVERIFIED_KEY -> SignatureVerification.UNVERIFIED_KEY
+        TrustVerificationStatus.INVALID_SIGNATURE -> SignatureVerification.INVALID_SIGNATURE
+        TrustVerificationStatus.VERIFIED -> if (authorized) SignatureVerification.VERIFIED_AUTHORIZED
+            else SignatureVerification.VERIFIED
+    }
 }

@@ -90,6 +90,17 @@ class MobileSyncUpdate(Base):
     message_id: Mapped[str] = mapped_column(ForeignKey("received_messages.id"), unique=True)
 
 
+class MobileCommunityAlert(Base):
+    __tablename__ = "mobile_community_alerts"
+
+    sequence: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    report_id: Mapped[str] = mapped_column(ForeignKey("received_messages.id"), unique=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    priority: Mapped[str] = mapped_column(String(2))
+    published_at: Mapped[str] = mapped_column(String(20))
+    expires_at: Mapped[str] = mapped_column(String(20))
+
+
 class MobileSentMessage(Base):
     __tablename__ = "mobile_sent_messages"
     __table_args__ = (Index("ix_mobile_sent_owner_sequence", "owner_id", "sequence"),)
@@ -97,3 +108,10 @@ class MobileSentMessage(Base):
     owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     message_id: Mapped[str] = mapped_column(ForeignKey("received_messages.id"), unique=True)
     receipt_id: Mapped[str] = mapped_column(ForeignKey("message_receptions.receipt_id"))
+
+
+class MobileReceiptRevision(Base):
+    __tablename__ = "mobile_receipt_revisions"
+
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    revision: Mapped[str] = mapped_column(String(36))

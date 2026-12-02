@@ -22,6 +22,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.resilia.app.ui.home.HomeViewModel
 import com.resilia.app.data.preferences.EmergencyNotifications
 import com.resilia.app.ui.login.LoginScreen
@@ -41,10 +44,12 @@ import com.resilia.app.ui.offline.OfflineDataBinding
 import com.resilia.app.p2p.MeshService
 import com.resilia.app.p2p.transport.NearbyPermissionsHelper
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as ResiliaApplication
     private var pendingMessageId by mutableStateOf<String?>(null)
+    private var pendingCommunityAlertId by mutableStateOf<String?>(null)
     private val meshPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (app.sessions.current.value != null) MeshService.start(this)
     }
@@ -59,8 +64,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
-        pendingMessageId = if (savedInstanceState == null) intent.messageId()
-            else savedInstanceState.getString(EmergencyNotifications.EXTRA_MESSAGE_ID)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { app.watchCommunityAlerts() }
+        }
+        if (savedInstanceState == null) {
+            acceptNotification(intent)
+        } else {
+            pendingMessageId = savedInstanceState.getString(EmergencyNotifications.EXTRA_MESSAGE_ID)
+            pendingCommunityAlertId = savedInstanceState.getString(EmergencyNotifications.EXTRA_COMMUNITY_ALERT_ID)
+        }
         splashScreen.setKeepOnScreenCondition { loginViewModel.state.value.isRestoringSession }
         enableEdgeToEdge()
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -95,6 +107,9 @@ class MainActivity : ComponentActivity() {
                     if (!state.isRestoringSession) sosViewModel.bindAccount(session?.user?.id)
                     if (session != null) requestMeshPermissions()
                 }
+                LaunchedEffect(session?.user?.id, pendingCommunityAlertId) {
+                    if (session != null && pendingCommunityAlertId != null) showSosFlow = false
+                }
                 LaunchedEffect(session?.user?.id, pendingMessageId) {
                     if (session != null) {
                         pendingMessageId?.let { id ->
@@ -124,7 +139,6 @@ class MainActivity : ComponentActivity() {
                 } else {
                     val homeState by homeViewModel.state.collectAsState()
                     val checkInState by checkInViewModel.state.collectAsState()
-                    val offlineState by offlineViewModel.state.collectAsState()
                     val profileEdit by loginViewModel.profileEdit.collectAsState()
                     navigation.SaveableStateProvider(session.user.id) { MainScreens(
                         user = session.user,
@@ -146,8 +160,11 @@ class MainActivity : ComponentActivity() {
                             onLogout = loginViewModel::logout
                         ),
                         checkIn = CheckInBinding(checkInState, checkInViewModel::onStatusSelected, checkInViewModel::submit),
-                        offlineData = OfflineDataBinding(offlineState, offlineViewModel::onResourceEnabledChange,
-                            offlineViewModel::synchronizeNow),
+                        offlineData = {
+                            val offlineState by offlineViewModel.state.collectAsState()
+                            OfflineDataBinding(offlineState, offlineViewModel::onResourceEnabledChange,
+                                offlineViewModel::synchronizeNow)
+                        },
                         mobileSettings = app.mobileSettings,
                         incident = { back -> IncidentScreen(incidentViewModel, back) },
                         onOpenIncident = incidentViewModel::open,
@@ -156,6 +173,8 @@ class MainActivity : ComponentActivity() {
                         onSaveProfile = loginViewModel::saveProfile,
                         onOpenPersonalData = loginViewModel::resetProfileFeedback,
                         onRefreshProfile = loginViewModel::restoreProfileDetails,
+                        communityAlertId = pendingCommunityAlertId,
+                        onCommunityAlertOpened = { pendingCommunityAlertId = null },
                     ) }
                 }
             }
@@ -165,17 +184,26 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.messageId()?.let { pendingMessageId = it }
+        acceptNotification(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(EmergencyNotifications.EXTRA_MESSAGE_ID, pendingMessageId)
+        outState.putString(EmergencyNotifications.EXTRA_COMMUNITY_ALERT_ID, pendingCommunityAlertId)
     }
 
-    private fun Intent.messageId(): String? = getStringExtra(EmergencyNotifications.EXTRA_MESSAGE_ID)
-        ?.takeIf { it.length == 36 && data?.scheme == "resilia" &&
-            data?.authority == "mensaje" && data?.lastPathSegment == it }
+    private fun acceptNotification(intent: Intent) {
+        val uri = intent.data ?: return
+        val id = uri.lastPathSegment?.takeIf { it.length == 36 && uri.scheme == "resilia" } ?: return
+        if (uri.authority == "mensaje" && intent.getStringExtra(EmergencyNotifications.EXTRA_MESSAGE_ID) == id) {
+            pendingCommunityAlertId = null
+            pendingMessageId = id
+        } else if (uri.authority == "alerta" && intent.getStringExtra(EmergencyNotifications.EXTRA_COMMUNITY_ALERT_ID) == id) {
+            pendingMessageId = null
+            pendingCommunityAlertId = id
+        }
+    }
 
     private fun requestMeshPermissions() {
         val permissions = NearbyPermissionsHelper.getRequiredPermissions().toMutableList()

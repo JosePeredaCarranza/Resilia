@@ -8,7 +8,11 @@ import com.resilia.app.data.local.entity.ReceiptEventEntity
 import com.resilia.app.data.local.model.AckScope
 import com.resilia.app.data.local.model.DeduplicationResult
 import com.resilia.app.data.local.model.LocalMessageStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 class MessageRepository(
@@ -16,7 +20,32 @@ class MessageRepository(
 ) {
 
     fun observeStoredMessages(): Flow<List<StoredMessage>> =
-        messageDao.observeAllMessages().map { entities -> entities.map { it.toStoredMessage() } }
+        decodeChanges(messageDao.observeAllMessages())
+
+    fun observeVisibleMessages(owner: String): Flow<List<StoredMessage>> =
+        decodeChanges(messageDao.observeVisibleMessages(owner))
+
+    private fun decodeChanges(source: Flow<List<MessageEntity>>): Flow<List<StoredMessage>> = flow {
+        var previous = emptyMap<String, Pair<MessageEntity, StoredMessage>>()
+        source.distinctUntilChanged().collect { rows ->
+            val current = HashMap<String, Pair<MessageEntity, StoredMessage>>(rows.size)
+            val messages = rows.map { row ->
+                val entry = previous[row.id]?.takeIf { it.first == row } ?: (row to row.toStoredMessage())
+                current[row.id] = entry
+                entry.second
+            }
+            previous = current
+            emit(messages)
+        }
+    }.flowOn(Dispatchers.Default)
+
+    fun observeStoredMessage(id: String): Flow<StoredMessage?> =
+        messageDao.observeById(id).distinctUntilChanged().map { it?.toStoredMessage() }
+
+    fun observeIncomingEmergencyIds(owner: String) = messageDao.observeIncomingEmergencyIds(owner).distinctUntilChanged()
+
+    suspend fun getStoredMessages(ids: Collection<String>): List<StoredMessage> =
+        ids.chunked(900).flatMap { messageDao.getMessagesByIdsOrdered(it) }.map { it.toStoredMessage() }
 
     suspend fun getStoredMessage(id: String): StoredMessage? =
         messageDao.getById(id)?.toStoredMessage()
@@ -61,6 +90,14 @@ class MessageRepository(
         packet: ResiliaPacket,
         fromPeerId: String,
         nowIso: String
+    ): DeduplicationResult = receivePeerPacket(packet, fromPeerId, nowIso, null, "UNVERIFIED")
+
+    internal suspend fun receivePeerPacket(
+        packet: ResiliaPacket,
+        fromPeerId: String,
+        nowIso: String,
+        knownContentHash: String?,
+        verification: String,
     ): DeduplicationResult {
         if (packet.message.expiresAt <= nowIso) {
             return DeduplicationResult.EXPIRED
@@ -73,8 +110,9 @@ class MessageRepository(
             localStatus = LocalMessageStatus.RECEIVED,
             receivedAtIso = nowIso,
             receivedFromPeerId = fromPeerId,
-            isLocalOrigin = false
-        )
+            isLocalOrigin = false,
+            knownContentHash = knownContentHash,
+        ).copy(verificationStatus = verification)
         val event = ReceiptEventEntity(
             messageId = entity.id,
             ackScope = "RECEIVED_PEER",

@@ -8,6 +8,7 @@ from sqlalchemy.exc import OperationalError
 from app import database
 from app.models import CentralOutbox, MessageReception, ReceivedMessage
 from app.repositories.central_outbox import LEASE_SECONDS, claim_batch, finish
+from app.services.ingest import enqueue_batch
 
 
 def test_ingest_retry_and_queue_are_atomic_and_idempotent(node):
@@ -27,12 +28,34 @@ def test_queue_failure_rolls_back_message_reception_and_ack(node, monkeypatch):
     def fail(*args):
         raise OperationalError(None, None, RuntimeError("Fallo de cola de prueba"))
 
-    monkeypatch.setattr("app.services.ingest.enqueue", fail)
+    monkeypatch.setattr("app.services.ingest.enqueue_batch", fail)
     response = node.ingest(node.packet())
     assert response.status_code == 503 and "results" not in response.json()
     with node.sessions() as db:
         for model in (ReceivedMessage, MessageReception, CentralOutbox):
             assert db.scalar(select(func.count()).select_from(model)) == 0
+
+
+def test_ingest_retries_a_deadlock_without_duplicating_reception(node, monkeypatch):
+    class Deadlock(RuntimeError):
+        sqlstate = "40P01"
+
+    attempts = 0
+
+    def fail_once(*args):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise OperationalError(None, None, Deadlock())
+        return enqueue_batch(*args)
+
+    monkeypatch.setattr("app.services.ingest.enqueue_batch", fail_once)
+    response = node.ingest(node.packet())
+    assert response.status_code == 200 and attempts == 2
+    assert response.json()["results"][0]["ack_scope"] == "ACK_NODE"
+    with node.sessions() as db:
+        for model in (ReceivedMessage, MessageReception, CentralOutbox):
+            assert db.scalar(select(func.count()).select_from(model)) == 1
 
 
 def test_conflict_and_invalid_packet_never_replace_or_add_pending(node):

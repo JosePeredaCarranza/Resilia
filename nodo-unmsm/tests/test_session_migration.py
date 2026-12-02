@@ -2,7 +2,7 @@ import os
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
@@ -70,6 +70,20 @@ def test_new_session_can_be_stored_after_migration(legacy_database):
         db.commit()
     with Session(engine) as db:
         assert db.get(AuthSession, hash_token("token-nuevo")) is not None
+
+
+def test_current_profile_schema_does_not_take_an_exclusive_lock(legacy_database):
+    statements = []
+
+    def record(connection, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(legacy_database, "before_cursor_execute", record)
+    try:
+        add_user_profile_fields(legacy_database)
+    finally:
+        event.remove(legacy_database, "before_cursor_execute", record)
+    assert not any("LOCK TABLE users" in statement for statement in statements)
 
 
 def test_profile_migration_keeps_legacy_account_and_session(legacy_database):

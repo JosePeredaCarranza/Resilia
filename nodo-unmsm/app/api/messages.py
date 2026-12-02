@@ -1,9 +1,12 @@
 import json
 import os
+import random
+import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ValidationError
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -69,8 +72,18 @@ def receive_batch(
     batch: Annotated[MessageBatch, Depends(read_batch)],
     db: Annotated[Session, Depends(get_db)],
 ) -> BatchResult:
-    try:
-        return ingest_batch(db, batch, node_id, user.id)
-    except SQLAlchemyError:
-        db.rollback()
-        raise HTTPException(status_code=503, detail="No se pudo almacenar el lote") from None
+    uploader_id = user.id
+    postgres = db.get_bind().dialect.name == "postgresql"
+    for attempt in range(2):
+        try:
+            if postgres:
+                db.execute(text("SET LOCAL lock_timeout = '3s'"))
+                db.execute(text("SET LOCAL statement_timeout = '8s'"))
+            return ingest_batch(db, batch, node_id, uploader_id)
+        except SQLAlchemyError as error:
+            db.rollback()
+            sqlstate = getattr(getattr(error, "orig", None), "sqlstate", None)
+            if attempt or sqlstate not in {"40P01", "40001", "55P03"}:
+                raise HTTPException(status_code=503, detail="No se pudo almacenar el lote") from None
+            time.sleep(random.uniform(0.025, 0.075))
+    raise AssertionError("Número de intentos agotado")

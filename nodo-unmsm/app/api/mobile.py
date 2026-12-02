@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -9,7 +10,8 @@ from sqlalchemy.orm import Session
 from ..auth import current_user, require_roles
 from ..database import get_db
 from ..models import CentralOutbox, MessageReception, ReceivedMessage, User
-from ..schemas.mobile import MobileSentPage, MobileUpdatesPage, OwnMessageStatusPage, OwnMessageStatusRequest
+from ..schemas.mobile import CommunityAlertsPage, MobileSentPage, MobileUpdatesPage, OwnMessageStatusPage, OwnMessageStatusRequest
+from ..services.community_alerts import alert_changes, community_alerts_page
 from ..services.mobile_sent import sent_page
 from ..services.mobile_updates import cursor_position, updates_page
 from .messages import node_id
@@ -32,6 +34,33 @@ def mobile_updates(db: Database, user: Account,
         raise HTTPException(status_code=400, detail=str(error)) from None
     except SQLAlchemyError:
         raise HTTPException(status_code=503, detail="No se pudieron consultar las actualizaciones") from None
+
+
+@router.get("/v1/sync/alerts", response_model=CommunityAlertsPage)
+async def mobile_community_alerts(db: Database, user: Account,
+    cursor: Annotated[str | None, Query(max_length=1024)] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 50,
+    wait_ms: Annotated[int, Query(ge=0, le=5000)] = 0):
+    user_id = user.id
+
+    def read_page():
+        try:
+            now = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+            return community_alerts_page(db, cursor, limit, user_id, now)
+        finally:
+            db.rollback()
+
+    try:
+        revision = alert_changes.snapshot()
+        page = await run_in_threadpool(read_page)
+        if wait_ms and cursor is not None and page.next_cursor == cursor and not page.items:
+            if await alert_changes.wait(revision, wait_ms / 1000):
+                return await run_in_threadpool(read_page)
+        return page
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="No se pudieron consultar las alertas") from None
 
 
 @router.get("/v1/mobile/sent", response_model=MobileSentPage)

@@ -57,49 +57,45 @@ class MobileTrustVerifier(
     private val keyStore: TrustedKeyStore
 ) {
 
-    fun verify(message: ResiliaMessage): TrustVerificationStatus {
-        val signature = message.signature ?: return TrustVerificationStatus.UNSIGNED
+    fun verify(message: ResiliaMessage): TrustVerificationStatus = check(message).first
+
+    internal fun check(message: ResiliaMessage): Pair<TrustVerificationStatus, Boolean> {
+        val signature = message.signature ?: return TrustVerificationStatus.UNSIGNED to false
 
         if (signature.algorithm != SignatureAlgorithm.ED25519) {
-            return TrustVerificationStatus.INVALID_SIGNATURE
+            return TrustVerificationStatus.INVALID_SIGNATURE to false
         }
 
         val sigBytes = decodeBase64UrlStrict(signature.value)
-            ?: return TrustVerificationStatus.INVALID_SIGNATURE
+            ?: return TrustVerificationStatus.INVALID_SIGNATURE to false
 
         if (sigBytes.size != ED25519_SIGNATURE_BYTES) {
-            return TrustVerificationStatus.INVALID_SIGNATURE
+            return TrustVerificationStatus.INVALID_SIGNATURE to false
         }
 
         val trustedKey = keyStore.findActiveKey(signature.keyId)
-            ?: return TrustVerificationStatus.UNVERIFIED_KEY
+            ?: return TrustVerificationStatus.UNVERIFIED_KEY to false
 
         val canonicalBytes = canonicalBytesWithoutSignature(message)
 
-        return try {
-            if (Ed25519Verification.verify(trustedKey.publicKey, sigBytes, canonicalBytes)) {
-                TrustVerificationStatus.VERIFIED
-            } else {
-                TrustVerificationStatus.INVALID_SIGNATURE
-            }
-        } catch (_: Exception) {
-            TrustVerificationStatus.INVALID_SIGNATURE
-        }
+        val verified = runCatching { Ed25519Verification.verify(trustedKey.publicKey, sigBytes, canonicalBytes) }.getOrDefault(false)
+        if (!verified) return TrustVerificationStatus.INVALID_SIGNATURE to false
+        return TrustVerificationStatus.VERIFIED to permitsInstitutionalMessage(message, trustedKey)
     }
 
     /** Un aviso o comprobante solo puede mostrarse como oficial si está VERIFIED. */
-    fun isAuthorizedInstitutionalMessage(message: ResiliaMessage): Boolean {
+    fun isAuthorizedInstitutionalMessage(message: ResiliaMessage): Boolean = check(message).second
+
+    private fun permitsInstitutionalMessage(message: ResiliaMessage, key: TrustedKeyEntry): Boolean {
         val requiresAuthority = message.type == ResiliaMessageType.NOTICE ||
                 message.type == ResiliaMessageType.DELIVERY_RECEIPT
         if (!requiresAuthority) return false
-        val signature = message.signature ?: return false
-        val key = keyStore.findActiveKey(signature.keyId) ?: return false
         if (message.type !in key.allowedTypes) return false
         if (message.type == ResiliaMessageType.DELIVERY_RECEIPT) {
             val scope = (message.payload["scope"] as? kotlinx.serialization.json.JsonPrimitive)?.content
             if (scope !in key.allowedReceiptScopes) return false
         }
-        return verify(message) == TrustVerificationStatus.VERIFIED
+        return true
     }
 
     fun canonicalBytesWithoutSignature(message: ResiliaMessage): ByteArray {

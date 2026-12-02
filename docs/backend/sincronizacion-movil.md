@@ -17,7 +17,7 @@ La primera petición omite cursor. El límite es 1–50. Respuesta:
 }
 ```
 
-Cada item es un paquete v1 con el mensaje original y el menor salto persistido en sus recepciones. Descargar por HTTP no añade un salto P2P. Esta versión publica NOTICE; no expone SOS ni check-in ajenos como una consulta administrativa.
+Cada item es un paquete v1 con el mensaje original y el menor salto persistido en sus recepciones. Descargar por HTTP no añade un salto P2P. Este canal entrega `NOTICE`. Las alertas comunitarias tienen su propio contrato.
 
 Una recepción de NOTICE publica su posición en la misma transacción. Un contador bloqueado hasta commit impide adelantar una publicación concurrente y perderla al paginar. Los UUID repetidos no crean publicaciones nuevas. El arranque recupera los avisos de instalaciones anteriores y conserva cuentas/mensajes.
 
@@ -26,6 +26,16 @@ El cursor pertenece al nodo y a la cuenta. No se modifica ni se reutiliza con ot
 Los avisos vencidos se omiten, pero avanzan la posición de la página. Por ello, una página vacía con has_more=true exige continuar. Android guarda todos los elementos y el cursor en una sola transacción; ante conflicto, cancelación o fallo de SQLite no avanza el cursor.
 
 No se atribuye confianza institucional por proceder de esta ruta: el móvil comprueba firma y permisos de la clave. Sin provisión R2, el aviso sigue no verificado.
+
+## Alertas comunitarias
+
+`GET /v1/sync/alerts?cursor=…&limit=50` permite a las cuentas autenticadas de la comunidad universitaria consultar alertas vigentes de SOS y peligro, incluso si el reporte llegó a través de un móvil intermediario. El Nodo publica el resumen dentro de la transacción que confirma el reporte y lo identifica por el UUID del original. Volver a enviar el mismo UUID conserva una sola publicación. Al habilitar el servicio se recuperan los reportes vigentes previamente recibidos.
+
+La respuesta v1 contiene `items`, `next_cursor` y `has_more`. Cada alerta incluye `report_id`, `type`, `priority`, `published_at` y `expires_at`. La cuenta y el canal vinculan el cursor. El resumen se construye con campos explícitos. Los datos del autor, el texto libre, la ubicación exacta, las fotografías y los check-ins siguen en sus flujos respectivos. La alerta es un reporte comunitario y su publicación registra la recepción técnica en el Nodo.
+
+Android guarda la alerta y el cursor en la misma transacción de Room. Si el paquete original llega por Nearby, la bandeja muestra esa copia bajo el mismo UUID. El resumen solo se usa en **Alertas cercanas** y permanece disponible sin conexión hasta vencer.
+
+El ingreso HTTPS para móviles debe enrutar también la petición autenticada `GET /v1/sync/alerts`. Las instalaciones anteriores pueden seguir usando sus endpoints de avisos, historial y acuses.
 
 ## Historial de envíos
 

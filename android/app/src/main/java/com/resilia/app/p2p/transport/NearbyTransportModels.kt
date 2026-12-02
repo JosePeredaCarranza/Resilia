@@ -6,6 +6,9 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 enum class PeerConnectionState {
     DISCOVERED, CONNECTING, CONNECTED, DISCONNECTED, FAILED
@@ -21,10 +24,32 @@ data class NearbyPeer(
 data class IncomingRawFrame(
     val endpointId: String,
     val peerSenderId: String?,
-    val rawJsonUtf8: String,
+    val json: JsonObject,
     val byteSize: Int,
     val receivedAtEpochMillis: Long = System.currentTimeMillis()
 )
+
+internal fun JsonObject.isPriorityFrame(): Boolean {
+    fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+    return when (text("frame_type")) {
+        "ACK", "HELLO", "DIFF" -> true
+        "INVENTORY" -> {
+            val items = (this["body"] as? JsonObject)?.get("items") as? JsonArray
+            items?.any { (it as? JsonObject)?.text("priority") == "P1" } == true
+        }
+        "TRANSFER" -> {
+            transferMessage()?.text("priority") == "P1"
+        }
+        else -> false
+    }
+}
+
+internal fun JsonObject.transferMessage(): JsonObject? {
+    val packet = (this["body"] as? JsonObject)?.get("packet") as? JsonObject
+    return packet?.get("message") as? JsonObject
+}
+
+data class NearbyRecovery(val endpointId: String, val failedMessageId: String? = null)
 
 sealed class TransportSendResult {
     data class SentToChannel(val endpointId: String, val payloadId: Long) : TransportSendResult()
@@ -68,7 +93,12 @@ object FrameCodecValidator {
     fun decodeBytesToFrame(
         bytes: ByteArray,
         maxBytes: Int = NearbyTransportConfig.MAX_FRAME_BYTES
-    ): Result<String> {
+    ): Result<String> = decodeFrame(bytes, maxBytes).map { it.first }
+
+    internal fun decodeObject(bytes: ByteArray): Result<JsonObject> =
+        decodeFrame(bytes, NearbyTransportConfig.MAX_FRAME_BYTES).map { it.second }
+
+    private fun decodeFrame(bytes: ByteArray, maxBytes: Int): Result<Pair<String, JsonObject>> {
         if (bytes.isEmpty()) {
             return Result.failure(IllegalArgumentException("INVALID_FORMAT: Payload de bytes vacío."))
         }
@@ -82,18 +112,21 @@ object FrameCodecValidator {
             return Result.failure(error)
         }
         val trimmed = decoded.trim()
-        if (trimmed.isEmpty() || !isValidJsonObject(trimmed)) {
+        val json = parseObject(trimmed)
+        if (json == null) {
             return Result.failure(IllegalArgumentException("INVALID_FORMAT: JSON corrupto o sintaxis inválida."))
         }
-        return Result.success(trimmed)
+        return Result.success(trimmed to json)
     }
 
-    private fun isValidJsonObject(candidate: String): Boolean {
-        if (!candidate.startsWith("{") || !candidate.endsWith("}")) return false
+    private fun isValidJsonObject(candidate: String): Boolean = parseObject(candidate) != null
+
+    private fun parseObject(candidate: String): JsonObject? {
+        if (!candidate.startsWith("{") || !candidate.endsWith("}")) return null
         return try {
-            strictJson.parseToJsonElement(candidate) is JsonObject
+            strictJson.parseToJsonElement(candidate) as? JsonObject
         } catch (_: Exception) {
-            false
+            null
         }
     }
 

@@ -37,7 +37,7 @@ class HomeViewModelTest {
             if (attempts == 1) throw IOException("Lectura interrumpida")
             emit(emptyList<com.resilia.app.data.repository.StoredMessage>())
         }
-        val viewModel = HomeViewModel(messages, flowOf(ConnectionStatus()), clock)
+        val viewModel = HomeViewModel(messages, flowOf(ConnectionStatus()), clock, computation = dispatcher)
         store.put("home", viewModel)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
         runCurrent()
@@ -54,7 +54,7 @@ class HomeViewModelTest {
     @Test
     fun connectionBannerUsesActualTransportAndNetworkUpdates() = runTest(dispatcher) {
         val connection = MutableStateFlow(ConnectionStatus())
-        val viewModel = HomeViewModel(flowOf(emptyList()), connection, clock)
+        val viewModel = HomeViewModel(flowOf(emptyList()), connection, clock, computation = dispatcher)
         store.put("home", viewModel)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
         runCurrent()

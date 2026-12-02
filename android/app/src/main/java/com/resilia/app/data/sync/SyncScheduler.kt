@@ -3,6 +3,7 @@ package com.resilia.app.data.sync
 import android.content.Context
 import androidx.work.*
 import com.resilia.app.ResiliaApplication
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class SyncScheduler(context: Context) {
@@ -16,24 +17,70 @@ class SyncScheduler(context: Context) {
     }
 
     fun request(force: Boolean = false) {
-        work.enqueueUniqueWork("node-sync", ExistingWorkPolicy.APPEND_OR_REPLACE,
+        work.enqueueUniqueWork("node-reconnect", ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<NodeSyncWorker>()
-                .setInputData(workDataOf("force" to force))
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build())
+                .setInputData(workDataOf("force" to force, "immediate" to true)).build())
+    }
+
+    fun requestUpload() {
+        work.enqueueUniqueWork("node-upload", ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<NodeSyncWorker>()
+                .setInputData(workDataOf("uploadOnly" to true, "immediate" to true)).build())
+    }
+
+    fun retry() {
+        work.enqueueUniqueWork("node-retry", ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<NodeSyncWorker>().setInitialDelay(5, TimeUnit.SECONDS)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS).build())
+    }
+
+    fun retryUploadAt(dueAt: Long) {
+        work.enqueueUniqueWork("node-upload-retry-$dueAt", ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<NodeSyncWorker>()
+                .setInputData(workDataOf("uploadOnly" to true, "uploadRetryAt" to dueAt))
+                .setInitialDelay((dueAt - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+                .addTag(UPLOAD_RETRY_TAG)
+                .build())
     }
 
     fun stop() {
+        work.cancelAllWorkByTag(UPLOAD_RETRY_TAG)
         work.cancelUniqueWork("node-sync")
+        work.cancelUniqueWork("node-upload")
+        work.cancelUniqueWork("node-reconnect")
+        work.cancelUniqueWork("node-retry")
         work.cancelUniqueWork("node-periodic")
+    }
+
+    private companion object {
+        const val UPLOAD_RETRY_TAG = "node-upload-retry"
     }
 }
 
 class NodeSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val app = applicationContext as ResiliaApplication
-        if (app.sessions.restore() == null) return Result.success()
+        val session = app.sessions.restore() ?: return Result.success()
+        val retryAt = inputData.getLong("uploadRetryAt", 0)
+        if (retryAt > System.currentTimeMillis()) return Result.retry()
         val force = inputData.getBoolean("force", false) && runAttemptCount == 0
-        return if (app.synchronizer.synchronize(force).isSuccess) Result.success()
-            else if (runAttemptCount < 4) Result.retry() else Result.failure()
+        val uploadOnly = inputData.getBoolean("uploadOnly", false)
+        val sync = if (uploadOnly) app.synchronizer.uploadPending(session)
+            else app.synchronizer.synchronize(session, force)
+        val alerts = if (uploadOnly) true else try {
+            app.communityAlerts.synchronize(session)
+            true
+        } catch (error: SyncHttpException) {
+            error.code == 404
+        } catch (_: IOException) {
+            false
+        }
+        if (sync.isSuccess && alerts) return Result.success()
+        // Un fallo previo espera en su propio trabajo y deja avanzar los envíos nuevos.
+        if (inputData.getBoolean("immediate", false)) {
+            app.scheduler.retry()
+            return Result.success()
+        }
+        return if (runAttemptCount < 4) Result.retry() else Result.failure()
     }
 }

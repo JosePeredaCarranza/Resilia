@@ -6,11 +6,12 @@ Entrega del 20 de noviembre de 2026, [Issue #49](https://github.com/JosePeredaCa
 
 - SOS y Check-in usan CreateLocalMessageUseCase con la cuenta restaurada y guardan primero en Room. Sin GPS no se inventan coordenadas. Inicio, Mis envíos y Perfil observan los registros reales.
 - MainActivity conecta sus ViewModels y bindings. El detalle abre el UUID pulsado. Datos sin conexión muestra almacenamiento de mensajes, preferencias y fecha de la última consulta HTTP exitosa, conservada tras reiniciar.
-- RoomMessageStore une motor P2P y Room; NearbyEngineTransport y MeshCoordinator unen motor y Nearby. Los mensajes nuevos se anuncian también en conexiones existentes y se reintentan acuses pendientes.
+- RoomMessageStore une motor P2P y Room. Cada enlace procesa sus propias tramas en orden. Un fallo o silencio en la negociación reintenta pares aún visibles con espera creciente. La malla anuncia mensajes nuevos al detectar cambios en Room, solicita faltantes desde la primera página de inventario y vuelve a conciliar los pendientes cada 10 segundos.
 - Un salto se incrementa una vez al recibir desde otro Android. Por HTTP se conserva. El mensaje original y la firma no se alteran durante el relevo.
 - Hash y firma emplean una sola canonicalización RFC 8785. Ed25519 usa Tink para admitir el mínimo Android 10; una firma válida exige además permisos explícitos de clave para presentar avisos/comprobantes como institucionales.
 - HttpSynchronizer envía lotes al nodo, recupera acuses propios y descarga avisos. Cursor, reintentos y resultados sobreviven al proceso. No requiere Internet validado para intentar llegar a un nodo LAN.
-- WorkManager agenda consulta inicial, cambios de red, mensajes nuevos y una tarea periódica de 15 minutos. Android decide el momento efectivo; no es una promesa de entrega cada 15 minutos. Sin ruta al nodo se conservan los pendientes. Abrir una sesión, recuperar una red o pulsar Sincronizar ahora adelanta el reintento de fallos temporales, respetando los rechazos por destino.
+- WorkManager agenda cambios de red, mensajes nuevos y una tarea periódica de respaldo. Un fallo de envío guarda en Room cuándo puede reintentarse. La app programa trabajo para el pendiente más próximo, incluso si se ejecutó una sincronización antes de esa hora. Android decide cuándo ejecutar el trabajo.
+- Con la app visible o el servicio de malla activo, la app mantiene una consulta de alertas comunitarias de hasta cinco segundos y aumenta la espera ante errores. Las alertas recibidas por el Nodo y por Nearby se notifican una sola vez por identificador y cuenta. Al abrir una notificación de un resumen del Nodo se muestra **Alertas cercanas**.
 
 Las preferencias controlan descarga de avisos y retransmisión de las categorías recibidas. No borran mensajes guardados ni impiden crear/enviar un SOS propio. Desactivar avisos conserva su cursor para recuperarlos al volver a habilitarlos. La cifra de espacio corresponde al contenido serializado, no al tamaño total de SQLite, APK o cachés; el cupo de 80 MB es la referencia RNF existente, no una cuota física implementada.
 
@@ -25,6 +26,8 @@ HTTP usa WorkManager por separado, sin convertirlo en un servicio foreground dat
 ## Persistencia y actualización
 
 La migración Room 1→2 conserva mensajes y todos los eventos, recalcula hashes con JCS y añade verificación, pendientes P2P, reintentos HTTP y cursores. No usa recreación destructiva.
+
+La migración 2→3 agrega el almacenamiento de alertas comunitarias por cuenta y destino. Los paquetes originales y acuses mantienen su almacenamiento y reglas.
 
 La versión anterior mezclaba creación/recepción con ACK_PEER. Sus eventos se conservan como LEGACY_ACK_PEER y el contador de pares se reinicia a cero; se vuelve a incrementar solo ante un acuse confirmado. ACK_NODE/ACK_CENTRAL existentes se conservan independientes.
 
@@ -49,15 +52,67 @@ Desde android/, con Android SDK y JDK de Android Studio:
 
 MobileMigrationTest verifica una base v1 real; MobilePersistenceTest verifica reapertura y rollback/idempotencia de acuses; MobileHttpSyncTest comprueba HTTP y cursor transaccional; RoomMeshIntegrationTest prueba A→B→C con Room real y un transporte controlado. Las pruebas de pantallas conservan el diseño existente. Ese transporte controlado no acredita funcionamiento físico de Nearby.
 
-MobileNodeFlowTest es una prueba opcional contra un nodo real. Usar una cuenta y un emulador exclusivos de pruebas. Instalar ambos APK y configurar resiliaAuthBaseUrl (o adb reverse del puerto 8000 del emulador hacia el nodo de QA). Ejecutar:
+### Demostración sin teléfonos
+
+Arranca un Nodo de pruebas con un proyecto Compose y un volumen propios. En PowerShell, desde `nodo-unmsm/`:
 
 ```powershell
-adb -s <emulador-qa> shell am instrument -w -r -e class com.resilia.app.ui.MobileNodeFlowTest -e nodeIntegration true -e nodeTestUsername <cuenta-qa> -e nodeTestPassword <clave-qa> com.resilia.app.test/androidx.test.runner.AndroidJUnitRunner
+if (-not $env:POSTGRES_PASSWORD) {
+    $env:POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
+}
+$env:RESILIA_HTTP_PORT = '18651'
+$env:RESILIA_CORS_ORIGINS = 'http://127.0.0.1:18652'
+docker compose -p resilia-qa --env-file .env.example up -d --build --wait db api
+Invoke-RestMethod http://127.0.0.1:18651/salud
+docker compose -p resilia-qa --env-file .env.example exec api python -m app.create_user android-prueba --role UNIVERSITY_USER
+docker compose -p resilia-qa --env-file .env.example exec api python -m app.create_user operador-prueba --role OPERATOR
 ```
 
-La prueba crea SOS/Check-in, espera sus ACK_NODE reales y comprueba servicio foreground al ocultar la actividad. Detener solo el nodo QA y repetir con -e phase resume (sin usuario/clave) comprueba restauración del proceso offline, mensajes conservados y cierre local voluntario. Los argumentos de prueba son visibles en la consola: emplear exclusivamente credenciales ficticias desechables.
+Inicia un emulador de pruebas limpio en Android Studio. En `android/`, identifica su número con `adb devices` y sustituye el ejemplo si corresponde. `10.0.2.2` permite llegar del emulador al puerto local de la PC.
+
+```powershell
+$emulador = 'emulator-5554'
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest '-PresiliaAuthBaseUrl=http://10.0.2.2:18651/'
+adb -s $emulador install -r app/build/outputs/apk/debug/resilia.apk
+adb -s $emulador install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s $emulador shell am instrument -w -r -e class com.resilia.app.data.RoomMeshIntegrationTest com.resilia.app.test/androidx.test.runner.AndroidJUnitRunner
+adb -s $emulador shell am instrument -w -r -e class com.resilia.app.ui.MobileNodeFlowTest -e nodeIntegration true -e offlineFirst true -e nodeTestUsername android-prueba -e nodeTestPassword CLAVE_FICTICIA com.resilia.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+La prueba de integración crea un SOS, un check-in y un reporte de peligro. Con `offlineFirst`, el emulador los guarda sin red, recupera la conectividad y comprueba sus `ACK_NODE`. También comprueba el servicio de malla al ocultar la actividad. Usa la contraseña ficticia de la cuenta de pruebas, pues los argumentos quedan visibles en la consola.
+
+Para verificar el cierre y la reapertura sin conexión, ejecuta la segunda fase después de que pase la primera.
+
+```powershell
+adb -s $emulador shell svc wifi disable
+adb -s $emulador shell svc data disable
+adb -s $emulador shell am force-stop com.resilia.app
+adb -s $emulador shell am instrument -w -r -e class com.resilia.app.ui.MobileNodeFlowTest -e nodeIntegration true -e phase resume com.resilia.app.test/androidx.test.runner.AndroidJUnitRunner
+adb -s $emulador shell svc wifi enable
+adb -s $emulador shell svc data enable
+```
+
+En otra consola, desde `centro-comando-web/`, inicia la web con el mismo Nodo.
+
+```powershell
+npm.cmd ci
+$env:VITE_API_URL = 'http://127.0.0.1:18651'
+npm.cmd run dev -- --host 127.0.0.1 --port 18652 --strictPort
+```
+
+Abre `http://127.0.0.1:18652/` con `operador-prueba`. Selecciona cada reporte en la bandeja y revisa su UUID y acuse. El mapa usa el contorno local del catálogo del campus. **Modo Demo** permite comprobar la selección de marcadores sin red desde una pestaña ya cargada. Al terminar, detén Vite y ejecuta `docker compose -p resilia-qa --env-file .env.example down` desde la consola de `nodo-unmsm/`.
 
 Evidencia de esta entrega: 243 pruebas backend con SQLite/PostgreSQL; 113 pruebas JVM; 21 instrumentadas del paquete ordinario; Android Lint sin errores (52 advertencias de mantenimiento); las dos fases contra FastAPI/PostgreSQL real pasaron por separado en el emulador Android 17. Gradle excluye MobileNodeFlowTest del paquete ordinario mediante notClass; se ejecuta por separado con adb y los argumentos del nodo QA.
+
+## Entrega a un móvil sin pares conectados
+
+`CommunityAlertFlowTest` ejecuta el escenario contra el Nodo aislado. Crea las cuentas universitarias ficticias `aislado-qa` y `relevo-qa` con una contraseña de prueba común. Usa un emulador limpio y el mismo APK de pruebas de la demostración local.
+
+```powershell
+adb -s $emulador shell am instrument -w -r -e communityIntegration true -e testPassword CLAVE_FICTICIA -e class com.resilia.app.ui.CommunityAlertFlowTest com.resilia.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Con cero pares conectados, el emulador presentó la alerta en **Alertas cercanas** aproximadamente cuatro segundos después de que el Nodo devolvió `ACK_NODE`. La contingencia se comprobó con PostgreSQL aislado. Volver a subir el reporte y entregar después el paquete original a Room produjo una sola tarjeta. Las pruebas del motor también cubren una página prioritaria recibida antes de que termine el inventario y un enlace atascado mientras otro sigue enviando.
 
 ## Pendientes para cierre
 

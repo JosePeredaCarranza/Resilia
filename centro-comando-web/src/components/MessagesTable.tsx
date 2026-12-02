@@ -1,4 +1,5 @@
 // src/components/MessagesTable.tsx
+import { memo } from 'react';
 import { describeAuthenticity } from '../services/reports/merge-reports.ts';
 import type { ReportItem } from '../services/reports/models.ts';
 
@@ -74,90 +75,10 @@ export function MessagesTable({
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => {
-                const { message } = item;
-                const isSelected = message.id === selectedId;
-                const isP1 = message.priority === 'P1';
-                const authView = describeAuthenticity(item.authenticity, message.signature !== null);
-                const building = readText(message.payload, 'building') ?? 'Campus General UNMSM';
-                const detail =
-                  readText(message.payload, 'description') ??
-                  readText(message.payload, 'condition') ??
-                  readText(message.payload, 'title') ??
-                  'Sin descripción adicional';
-
-                return (
-                  <tr
-                    key={message.id}
-                    onClick={() => onSelect(item)}
-                    style={{
-                      borderBottom: '1px solid #E2E8F0',
-                      cursor: 'pointer',
-                      backgroundColor: isSelected ? '#FDF2F2' : isP1 ? '#FFF8F8' : '#FFFFFF',
-                      borderLeft: isSelected ? '4px solid #6B0F1A' : '4px solid transparent',
-                    }}
-                  >
-                    <td style={{ padding: '12px 8px' }}>
-                      <span
-                        style={{
-                          backgroundColor: isP1 ? '#C62828' : message.priority === 'P2' ? '#D97706' : '#6B0F1A',
-                          color: '#FFFFFF',
-                          padding: '3px 7px',
-                          borderRadius: '4px',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          marginRight: '6px',
-                        }}
-                      >
-                        {message.priority}
-                      </span>
-                      <strong style={{ color: '#0F172A' }}>{message.type}</strong>
-                      <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
-                        {new Date(message.created_at).toLocaleTimeString()} • {message.origin_id}
-                      </div>
-                    </td>
-
-                    <td style={{ padding: '12px 8px' }}>
-                      <div style={{ fontWeight: 700, color: '#6B0F1A' }}>
-                        {building}
-                        {readFloor(message.payload)}
-                      </div>
-                      <div style={{ color: '#334155', fontSize: '12px', marginTop: '3px' }}>
-                        {detail}
-                      </div>
-                    </td>
-
-                    <td style={{ padding: '12px 8px', fontSize: '12px' }}>
-                      <span style={{ color: '#6B0F1A', fontWeight: 700 }}>
-                        {item.min_hop_count !== null ? `${item.min_hop_count} / ${message.max_hops} hops` : 'Sin saltos'}
-                      </span>
-                      <div
-                        style={{
-                          fontSize: '11px',
-                          color: authView.tone === 'verified' ? '#15803D' : '#B45309',
-                          fontWeight: 600,
-                          marginTop: '2px',
-                        }}
-                      >
-                        {authView.isVerified ? '✔ ' : '⚠ '}
-                        {authView.label}
-                      </div>
-                    </td>
-
-                    <td style={{ padding: '12px 8px', fontSize: '12px' }}>
-                      <div style={{ fontWeight: 700, color: item.ack_node ? '#15803D' : '#64748B' }}>
-                        {item.ack_node ? 'ACK_NODE confirmado' : 'Sin ACK_NODE'}
-                      </div>
-                      <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
-                        {item.reception_count} {item.reception_count === 1 ? 'recepción' : 'recepciones'}
-                      </div>
-                      <div style={{ fontSize: '10px', color: '#94A3B8', marginTop: '2px' }}>
-                        Atención operativa: pendiente de API R3
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+              {items.map((item) => (
+                <ReportRow key={item.message.id} item={item}
+                  isSelected={item.message.id === selectedId} onSelect={onSelect} />
+              ))}
             </tbody>
           </table>
         )}
@@ -187,3 +108,90 @@ export function MessagesTable({
     </div>
   );
 }
+
+const ReportRow = memo(function ReportRow({ item, isSelected, onSelect }: {
+  item: ReportItem;
+  isSelected: boolean;
+  onSelect: MessagesTableProps['onSelect'];
+}) {
+  const { message } = item;
+  const isP1 = message.priority === 'P1';
+  const authView = describeAuthenticity(item.authenticity, message.signature !== null);
+  const building = readText(message.payload, 'building') ?? 'Campus General UNMSM';
+  const detail =
+    readText(message.payload, 'description') ??
+    readText(message.payload, 'condition') ??
+    readText(message.payload, 'title') ??
+    'Sin descripción adicional';
+
+  return (
+    <tr
+      onClick={() => onSelect(item)}
+      style={{
+        borderBottom: '1px solid #E2E8F0',
+        cursor: 'pointer',
+        backgroundColor: isSelected ? '#FDF2F2' : isP1 ? '#FFF8F8' : '#FFFFFF',
+        borderLeft: isSelected ? '4px solid #6B0F1A' : '4px solid transparent',
+      }}
+    >
+      <td style={{ padding: '12px 8px' }}>
+        <span
+          style={{
+            backgroundColor: isP1 ? '#C62828' : message.priority === 'P2' ? '#D97706' : '#6B0F1A',
+            color: '#FFFFFF',
+            padding: '3px 7px',
+            borderRadius: '4px',
+            fontSize: '11px',
+            fontWeight: 700,
+            marginRight: '6px',
+          }}
+        >
+          {message.priority}
+        </span>
+        <strong style={{ color: '#0F172A' }}>{message.type}</strong>
+        <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
+          {new Date(message.created_at).toLocaleTimeString()} • {message.origin_id}
+        </div>
+      </td>
+
+      <td style={{ padding: '12px 8px' }}>
+        <div style={{ fontWeight: 700, color: '#6B0F1A' }}>
+          {building}
+          {readFloor(message.payload)}
+        </div>
+        <div style={{ color: '#334155', fontSize: '12px', marginTop: '3px' }}>
+          {detail}
+        </div>
+      </td>
+
+      <td style={{ padding: '12px 8px', fontSize: '12px' }}>
+        <span style={{ color: '#6B0F1A', fontWeight: 700 }}>
+          {item.min_hop_count !== null ? `${item.min_hop_count} / ${message.max_hops} hops` : 'Sin saltos'}
+        </span>
+        <div
+          style={{
+            fontSize: '11px',
+            color: authView.tone === 'verified' ? '#15803D' : '#B45309',
+            fontWeight: 600,
+            marginTop: '2px',
+          }}
+        >
+          {authView.isVerified ? '✔ ' : '⚠ '}
+          {authView.label}
+        </div>
+      </td>
+
+      <td style={{ padding: '12px 8px', fontSize: '12px' }}>
+        <div style={{ fontWeight: 700, color: item.ack_node ? '#15803D' : '#64748B' }}>
+          {item.ack_node ? 'ACK_NODE confirmado' : 'Sin ACK_NODE'}
+        </div>
+        <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
+          {item.reception_count} {item.reception_count === 1 ? 'recepción' : 'recepciones'}
+        </div>
+        <div style={{ fontSize: '10px', color: '#94A3B8', marginTop: '2px' }}>
+          Atención operativa: pendiente de API R3
+        </div>
+      </td>
+    </tr>
+  );
+});

@@ -20,15 +20,40 @@ class PeerSession(
     val beforeHello: ArrayDeque<P2pEnvelope> = ArrayDeque()
 
     val advertisedReceiptIds: MutableSet<String> = mutableSetOf()
-
-    val remoteInventory: MutableList<InventoryItem> =
-        mutableListOf()
+    val remoteInventory: MutableMap<String, String> = mutableMapOf()
+    val remoteAcknowledgedIds: MutableSet<String> = mutableSetOf()
+    var sentInventory: Boolean = false
+    internal var inventoryInProgress = false
+    internal val inventoryItemsSent = mutableSetOf<String>()
 
     val advertisedMessageIds: MutableSet<String> =
         mutableSetOf()
 
     val awaitingAckIds: MutableSet<String> =
         mutableSetOf()
+    val submittedIds: MutableSet<String> = mutableSetOf()
+    private val retiredRemoteSessions = ArrayDeque<String>()
+
+    fun recoverRemoteSession(sessionId: String, senderId: String): Boolean {
+        val previous = remoteSessionId ?: return false
+        if (senderId != remoteSenderId || sessionId == previous || sessionId in retiredRemoteSessions) return false
+        retiredRemoteSessions.addLast(previous)
+        if (retiredRemoteSessions.size > 8) retiredRemoteSessions.removeFirst()
+        remoteSessionId = sessionId
+        localHelloSent = false
+        inventoryCompleted = false
+        sentInventory = false
+        inventoryInProgress = false
+        inventoryItemsSent.clear()
+        awaitingAckIds.clear()
+        submittedIds.clear()
+        advertisedReceiptIds.clear()
+        advertisedMessageIds.clear()
+        remoteInventory.clear()
+        remoteAcknowledgedIds.clear()
+        beforeHello.clear()
+        return true
+    }
 
     fun acceptHello(
         sessionId: String,

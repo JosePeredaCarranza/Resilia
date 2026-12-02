@@ -24,14 +24,18 @@ def main() -> None:
     try:
         while True:
             try:
-                print(json.dumps(worker.run_once().as_dict()), flush=True)
+                run = worker.run_once()
+                print(json.dumps(run.as_dict()), flush=True)
+                draining = run.claimed > 0 and (run.delivered > 0 or run.rejected > 0)
             except SQLAlchemyError:
                 print("Error de almacenamiento; los pendientes se conservan", flush=True)
                 if args.once:
                     raise SystemExit(1) from None
+                draining = False
             if args.once:
                 break
-            time.sleep(5)
+            if not draining:
+                time.sleep(5)
     except KeyboardInterrupt:
         pass
     finally:

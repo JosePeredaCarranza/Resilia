@@ -45,10 +45,12 @@ def validate_packet(packet: object, now: datetime) -> ValidPacket | str:
     try:
         created_at = datetime.fromisoformat(message["created_at"])
         expires_at = datetime.fromisoformat(message["expires_at"])
-        message_size = len(rfc8785.dumps(message))
         canonical_content = rfc8785.dumps({
             key: value for key, value in message.items() if key != "signature"
         })
+        signature_field = rfc8785.dumps({"signature": message["signature"]})
+        # Al unir dos objetos canónicos se quitan dos llaves y se agrega una coma.
+        message_size = len(canonical_content) + len(signature_field) - 1
     except (ValueError, RecursionError):
         return "INVALID_FORMAT"
 

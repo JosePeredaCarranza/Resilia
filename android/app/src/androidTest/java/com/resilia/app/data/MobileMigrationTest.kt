@@ -45,7 +45,8 @@ class MobileMigrationTest {
             db.version = 1
         }
         val db = Room.databaseBuilder(context, ResiliaDatabase::class.java, name)
-            .addMigrations(DatabaseMigrations.FROM_1_TO_2).build()
+            .addMigrations(DatabaseMigrations.FROM_1_TO_2, DatabaseMigrations.FROM_2_TO_3,
+                DatabaseMigrations.FROM_3_TO_4, DatabaseMigrations.FROM_4_TO_5).build()
         try {
             val entity = db.messageDao().getById(id)!!
             assertEquals(ContentHasher().hash(MessageMapper.toPacket(entity).message), entity.contentHash)
@@ -55,6 +56,13 @@ class MobileMigrationTest {
             assertEquals(2, db.messageDao().getReceiptEventsForMessage(id).size)
             assertTrue(db.messageDao().getReceiptEventsForMessage(id).all { it.ackScope == "LEGACY_ACK_PEER" })
             assertEquals("UNVERIFIED", entity.verificationStatus)
+            assertEquals(0L, db.integrationDao().messageRevision())
+            val newId = UUID.randomUUID().toString()
+            db.messageDao().insertMessageIfAbsent(entity.copy(id = newId, ackNode = false))
+            assertEquals(1L, db.integrationDao().messageRevision())
+            db.messageDao().markNodeAck(newId)
+            assertEquals(1L, db.integrationDao().receiptRevision())
+            assertEquals(1L, db.integrationDao().messageRevision())
         } finally { db.close(); context.deleteDatabase(name) }
     }
 }

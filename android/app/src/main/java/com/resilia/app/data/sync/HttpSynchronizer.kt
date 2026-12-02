@@ -6,6 +6,7 @@ import com.resilia.app.core.p2p.model.ProtocolRejectionReason
 import com.resilia.app.core.p2p.model.SignatureVerification
 import com.resilia.app.core.protocol.model.ResiliaMessageType
 import com.resilia.app.data.auth.SessionRepository
+import com.resilia.app.data.auth.LoginResponse
 import com.resilia.app.data.local.ResiliaDatabase
 import com.resilia.app.data.local.entity.*
 import com.resilia.app.data.local.model.*
@@ -17,14 +18,13 @@ import com.resilia.app.ui.offline.OfflineResourceKind
 import java.io.IOException
 import java.time.Clock
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 /** Room conserva los reintentos y el cursor; un error nunca borra mensajes ni cierra la sesión. */
 class HttpSynchronizer(
@@ -37,47 +37,79 @@ class HttpSynchronizer(
     private val senderId: String,
     private val destination: String,
     private val clock: Clock = Clock.systemUTC(),
+    private val scheduleUploadRetry: (Long) -> Unit = {},
 ) {
-    private val mutex = Mutex()
+    private val uploads = Mutex()
+    private val downloads = Mutex()
     private val dao = database.integrationDao()
     private val validator = PacketValidator(clock)
     private val sentHistory = SentHistorySync(database, messages, api, clock)
 
-    suspend fun synchronize(force: Boolean = false): Result<Instant> = mutex.withLock {
-        try {
-            val session = sessions.restore() ?: throw IOException("Inicia sesión para sincronizar con el nodo.")
+    suspend fun synchronize(force: Boolean = false): Result<Instant> {
+        val session = try { sessions.restore() } catch (error: IOException) { return Result.failure(error) }
+            ?: return Result.failure(IOException("Inicia sesión para sincronizar con el nodo."))
+        return synchronize(session, force)
+    }
+
+    suspend fun synchronize(session: LoginResponse, force: Boolean = false): Result<Instant> {
+        uploadPending(session, force).exceptionOrNull()?.let { return Result.failure(it) }
+        return downloadUpdates(session)
+    }
+
+    suspend fun uploadPending(session: LoginResponse, force: Boolean = false): Result<Unit> = syncResult {
+        uploads.withLock {
+            ensureSession(session)
+            try {
+                if (force) dao.retryTransientNow(destination)
+                upload(session)
+            } finally {
+                currentCoroutineContext().ensureActive()
+                dao.nextNodeRetryAt(destination, nowIso())?.let(scheduleUploadRetry)
+            }
+        }
+    }
+
+    private suspend fun downloadUpdates(session: LoginResponse): Result<Instant> = syncResult {
+        downloads.withLock {
+            ensureSession(session)
+            val stream = stream(session.user.id)
             val token = session.access_token
-            val owner = session.user.id
-            val stream = stream(owner)
-            if (force) dao.retryTransientNow(destination)
-            upload(token)
-            sentHistory.download(token, owner, "$stream|sent")
-            refreshReceipts(token, owner, stream)
+            val receiptRevision = sentHistory.download(token, session.user.id, "$stream|sent")
+            refreshReceipts(token, session.user.id, stream, receiptRevision)
             if (preferences.isResourceEnabled(OfflineResourceKind.NOTICES)) download(token, stream)
-            currentCoroutineContext().ensureActive()
+            ensureSession(session)
             val now = clock.instant()
             database.withTransaction {
                 val previous = dao.syncState(stream)
                 dao.saveSyncState(SyncState(stream, previous?.cursor, now.toString()))
             }
-            Result.success(now)
+            now
+        }
+    }
+
+    private fun ensureSession(session: LoginResponse) {
+        if (sessions.current.value?.access_token != session.access_token) throw IOException("La sesión cambió")
+    }
+
+    private suspend fun <T> syncResult(operation: suspend () -> T): Result<T> =
+        try {
+            Result.success(operation())
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {
             Result.failure(IOException(if (error is SyncHttpException) error.message
                 else "No se pudo sincronizar con el Nodo UNMSM. Los mensajes siguen guardados.", error))
         }
-    }
 
     fun stream(owner: String) = "$destination|$owner|updates"
 
-    private suspend fun upload(token: String) {
-        repeat(10) {
-            val pending = dao.pendingForNode(destination, clock.instant().toString(), clock.millis())
+    private suspend fun upload(session: LoginResponse) {
+        while (true) {
+            ensureSession(session)
+            val pending = dao.pendingForNode(destination, nowIso(), clock.millis())
             if (pending.isEmpty()) return
             val packets = pending.map(MessageMapper::toPacket)
             val batch = UploadBatch(batch_id = UUID.randomUUID().toString(), sender_id = senderId, messages = packets)
-            check(Json.encodeToString(batch).toByteArray().size <= 256 * 1024)
-            val response = try { api.upload(token, batch) }
+            val response = try { api.upload(session.access_token, batch) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 database.withTransaction { pending.forEach { scheduleRetry(it.id, null, false) } }
@@ -98,22 +130,28 @@ class HttpSynchronizer(
         }
     }
 
+    private fun nowIso() = clock.instant().truncatedTo(ChronoUnit.SECONDS).toString()
+
     private suspend fun scheduleRetry(id: String, reason: String?, rejected: Boolean) {
         val count = ((dao.attempt(id, destination)?.attempts ?: 0) + 1).coerceAtMost(20)
-        val delay = (30_000L * (1L shl minOf(count - 1, 10))).coerceAtMost(6 * 60 * 60 * 1000L)
+        val delay = (5_000L * (1L shl minOf(count - 1, 13))).coerceAtMost(6 * 60 * 60 * 1000L)
         dao.saveAttempt(SyncAttempt(id, destination, count, clock.millis() + delay, rejected, reason))
     }
 
-    private suspend fun refreshReceipts(token: String, owner: String, stream: String) {
+    private suspend fun refreshReceipts(token: String, owner: String, stream: String, serverRevision: String?) {
         val receiptStream = "$stream|receipts"
-        var after = dao.syncState(receiptStream)?.cursor.orEmpty()
+        val localRevision = if (serverRevision == null) null else dao.receiptRevision()
+        val current = localRevision?.let { "$serverRevision:$it" }
+        val saved = dao.syncState(receiptStream)
+        if (current != null && saved != null && saved.lastSuccess == current && saved.cursor == null) return
+        var after = saved?.takeIf { current == null || it.lastSuccess == current }?.cursor.orEmpty()
         repeat(10) {
             val rows = dao.pendingReceipts(owner, after)
             if (rows.isEmpty()) {
-                dao.saveSyncState(SyncState(receiptStream, null, null))
+                dao.saveSyncState(SyncState(receiptStream, null, current))
                 return
             }
-            val statuses = api.statuses(token, rows.map { it.id })
+            val statuses = api.statuses(token, rows)
             currentCoroutineContext().ensureActive()
             database.withTransaction {
                 statuses.forEach { status ->
@@ -122,8 +160,8 @@ class HttpSynchronizer(
                             it.receiver_id, it.receipt_id, it.accepted_at)
                     }
                 }
-                after = rows.last().id
-                dao.saveSyncState(SyncState(receiptStream, after, null))
+                after = rows.last()
+                dao.saveSyncState(SyncState(receiptStream, after, current))
             }
         }
     }

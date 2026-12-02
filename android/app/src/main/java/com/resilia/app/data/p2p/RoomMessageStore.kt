@@ -2,14 +2,18 @@ package com.resilia.app.data.p2p
 
 import androidx.room.withTransaction
 import com.resilia.app.core.p2p.domain.ContentHasher
+import com.resilia.app.core.p2p.domain.HashedPacket
+import com.resilia.app.core.p2p.domain.PropagationDecision
+import com.resilia.app.core.p2p.domain.PropagationPolicy
 import com.resilia.app.core.p2p.model.InventoryItem
 import com.resilia.app.core.p2p.model.SignatureVerification
-import com.resilia.app.core.p2p.port.MessageStore
+import com.resilia.app.core.p2p.port.HashedMessageStore
 import com.resilia.app.core.p2p.port.StoreAcceptanceResult
 import com.resilia.app.core.protocol.model.MessagePriority
 import com.resilia.app.core.protocol.model.ResiliaMessageType
 import com.resilia.app.core.protocol.model.ResiliaPacket
 import com.resilia.app.data.local.ResiliaDatabase
+import com.resilia.app.data.local.dao.RelayCandidate
 import com.resilia.app.data.local.entity.MessageEntity
 import com.resilia.app.data.local.entity.MessageMapper
 import com.resilia.app.data.local.entity.PendingPeerDelivery
@@ -20,22 +24,41 @@ import java.time.Clock
 import java.time.temporal.ChronoUnit
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class RoomMessageStore(
     private val database: ResiliaDatabase,
     private val messages: MessageRepository,
     private val clock: Clock = Clock.systemUTC(),
     private val mayRelay: (ResiliaMessageType) -> Boolean = { true },
-) : MessageStore {
+) : HashedMessageStore {
     private val dao = database.integrationDao()
     private val receipts = ReceiptProcessor(database, messages)
+    private val relayLock = Mutex()
+    private var relayRevision: Long? = null
+    private var relayRows = emptyList<RelayCandidate>()
+
+    private suspend fun relayCandidates(): List<RelayCandidate> = relayLock.withLock {
+        val revision = dao.messageRevision()
+        if (revision == null || revision != relayRevision) {
+            relayRows = dao.relayCandidates()
+            relayRevision = revision
+        }
+        relayRows
+    }
 
     override suspend fun acceptIncoming(packet: ResiliaPacket, contentHash: String, canonicalContent: String,
-        receivedFrom: String, verification: SignatureVerification): StoreAcceptanceResult = database.withTransaction {
-        val hasher = ContentHasher()
-        require(hasher.canonicalContent(packet.message) == canonicalContent && hasher.hashCanonical(canonicalContent) == contentHash)
-        val result = messages.receivePeerPacket(packet, receivedFrom, now())
-        if (result == DeduplicationResult.ACCEPTED) dao.setVerification(packet.message.id, verification.name)
+        receivedFrom: String, verification: SignatureVerification): StoreAcceptanceResult {
+        val hashed = HashedPacket.create(packet, ContentHasher())
+        require(hashed.canonicalContent == canonicalContent && hashed.contentHash == contentHash)
+        return acceptHashed(hashed, receivedFrom, verification)
+    }
+
+    override suspend fun acceptHashed(hashed: HashedPacket, receivedFrom: String,
+        verification: SignatureVerification): StoreAcceptanceResult = database.withTransaction {
+        val packet = hashed.packet
+        val result = messages.receivePeerPacket(packet, receivedFrom, now(), hashed.contentHash, verification.name)
         if (result == DeduplicationResult.ALREADY_PRESENT && verification in setOf(
                 SignatureVerification.VERIFIED, SignatureVerification.VERIFIED_AUTHORIZED)) {
             dao.setVerifiedSignature(packet.message.id, Json.encodeToString(packet.message.signature!!), verification.name)
@@ -57,6 +80,20 @@ class RoomMessageStore(
         InventoryItem(it.id, it.contentHash, MessagePriority.valueOf(it.priority))
     }
 
+    override suspend fun getRelayInventory(policy: PropagationPolicy, type: ResiliaMessageType?): List<InventoryItem> =
+        relayCandidates().mapNotNull {
+            val kind = ResiliaMessageType.valueOf(it.type)
+            if ((type == null || type == kind) && (it.receivedFrom == null || mayRelay(kind)) &&
+                policy.evaluate(it.id, it.expiresAt, it.hopCount, it.maxHops) == PropagationDecision.ALLOWED) {
+                InventoryItem(it.id, it.contentHash, MessagePriority.valueOf(it.priority))
+            } else null
+        }
+
+    override suspend fun getInventory(messageIds: List<String>): List<InventoryItem> =
+        database.messageDao().getMessagesByIdsOrdered(messageIds).filter(::isRelayable).map {
+            InventoryItem(it.id, it.contentHash, MessagePriority.valueOf(it.priority))
+        }
+
     override suspend fun getPackets(messageIds: Collection<String>): List<ResiliaPacket> =
         messageIds.chunked(900).flatMap { database.messageDao().getMessagesByIdsOrdered(it) }
             .filter(::isRelayable)
@@ -68,7 +105,10 @@ class RoomMessageStore(
     }
 
     override suspend fun getPendingForPeer(peerSenderId: String): List<ResiliaPacket> =
-        getPackets(dao.pendingForPeer(peerSenderId).map { it.id })
+        dao.pendingForPeer(peerSenderId).filter(::isRelayable).map(MessageMapper::toPacket)
+
+    override suspend fun hasPendingPeerAck(messageId: String, peerSenderId: String): Boolean =
+        dao.isPending(messageId, peerSenderId) > 0
 
     override suspend fun markPeerAcknowledged(messageId: String, peerSenderId: String) = database.withTransaction {
         if (dao.isPending(messageId, peerSenderId) > 0) {

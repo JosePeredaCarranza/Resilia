@@ -14,7 +14,7 @@ import com.resilia.app.p2p.transport.PeerConnectionState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
 
-/** El servicio solo mantiene Nearby; WorkManager gestiona HTTP por separado. */
+/** Mantiene Nearby y la consulta de alertas mientras el servicio está activo. */
 class MeshService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val app get() = application as ResiliaApplication
@@ -36,7 +36,11 @@ class MeshService : Service() {
                     stopSelf()
                     return@launch
                 }
-                try { app.trustRefresh.await(); app.mesh.start(app.senderId) }
+                launch { app.watchCommunityAlerts() }
+                try {
+                    app.mesh.start(app.senderId) { app.trustRefresh.await() }
+                    app.trustRefresh.await()
+                }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { stopSelf(); return@launch }
                 launch {
