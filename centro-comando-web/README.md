@@ -1,85 +1,30 @@
-# React + TypeScript + Vite
+# Centro de Comando RESILIA
 
-## Servicios de sesión RESILIA
+La web consulta reportes, recepciones y resúmenes del Nodo real. El mapa utiliza el perímetro local del campus y muestra los puntos con coordenadas dentro de su cobertura. La bandeja también permite consultar reportes sin ubicación o fuera del mapa.
 
-Los servicios de login, cuenta, cierre local, restauración de sesión indefinida y consultas autenticadas J2 se componen con `createBrowserServices()` desde `src/services/browser-services.ts`. Configurar `VITE_API_URL` usando `.env.example` como referencia. El [contrato de integración web](../docs/web/sesion-servicios.md) explica el uso, la persistencia, errores y permisos.
+## Ejecutar
 
-Con una cuenta de operador, la bandeja consulta el Nodo configurado. El modo de demostración carga ejemplos locales. El mapa incorpora el perímetro del campus del catálogo geográfico y permite seleccionar los reportes que traen coordenadas dentro de su área.
+1. [Levanta el Nodo](../nodo-unmsm/README.md#ejecutar-con-docker) y crea una cuenta `OPERATOR` o `ADMIN`.
+2. Usa Node 24.18 o una versión posterior de la serie 24. Desde `centro-comando-web/`:
 
-Para verificar los servicios, ejecutar `npm test`, `npm run check:services`, `npm run build` y, con Python y las dependencias del backend disponibles, `npm run test:integration`. Las pruebas usan Node 24.18 o posterior de la serie 24. La [guía de integración móvil](../docs/android/integracion-movil.md#demostración-sin-teléfonos) incluye la ejecución desde un emulador.
+   ```powershell
+   npm ci
+   Copy-Item .env.example .env.local
+   npm run dev -- --host 127.0.0.1
+   ```
 
-## Referencia de la plantilla
+3. Ajusta `VITE_API_URL` en `.env.local` a la URL del Nodo y abre la dirección que muestra Vite. Si host o puerto de la web y la API difieren, añade el origen de la web a `RESILIA_CORS_ORIGINS` en el Nodo.
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Para producción, ejecuta `npm run build` y sirve `dist/`. Vite incorpora `VITE_API_URL` al compilar y expone las variables `VITE_*` al navegador. Usa HTTPS al servir la web fuera del equipo.
 
-Currently, two official plugins are available:
+## Sesión y consultas
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+`createBrowserServices()` reúne autenticación y consultas. La web guarda el token y los datos mínimos de cuenta en el almacenamiento local del sitio, vinculados al Nodo configurado. Puede restaurar la sesión sin red. Cerrar sesión retira el acceso local de inmediato y reintenta la revocación al recuperar conexión.
 
-## React Compiler
+El servidor verifica el rol en cada consulta. [Rutas y respuestas](../docs/backend/api-nodo.md#reportes-del-centro-de-comando).
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Verificar
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
-
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
+- `npm test` prueba servicios y reglas de sesión.
+- `npm run check:services`, `npm run lint` y `npm run build` verifican los tipos, el código y la compilación.
+- `npm run test:integration` arranca FastAPI con una base temporal. Requiere las dependencias de `nodo-unmsm/requirements-dev.txt`. Configura `RESILIA_PYTHON` si necesitas indicar qué Python usar.
