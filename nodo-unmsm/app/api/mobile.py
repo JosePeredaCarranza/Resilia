@@ -8,18 +8,34 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..auth import current_user, require_roles
+from ..core.central_config import CentralConfig
+from ..core.central_grant import enabled as central_enabled, issue_grant
 from ..database import get_db
 from ..models import CentralOutbox, MessageReception, ReceivedMessage, User
 from ..schemas.mobile import CommunityAlertsPage, MobileSentPage, MobileUpdatesPage, OwnMessageStatusPage, OwnMessageStatusRequest
 from ..services.community_alerts import alert_changes, community_alerts_page
 from ..services.mobile_sent import sent_page
 from ..services.mobile_updates import cursor_position, updates_page
+from ..services.institutional_signing import optional_signer
 from .messages import node_id
+from .institutional import nearby_enabled
 
 
 router = APIRouter(tags=["sincronización móvil"], dependencies=[Depends(require_roles("UNIVERSITY_USER", "BRIGADIST", "OPERATOR", "ADMIN"))])
 Database = Annotated[Session, Depends(get_db)]
 Account = Annotated[User, Depends(current_user)]
+
+
+@router.get("/v1/mobile/central-access")
+def central_access(user: Account):
+    try:
+        config = CentralConfig.from_env()
+        if not config.base_url.startswith("https://"):
+            raise ValueError("La ruta directa requiere HTTPS")
+        token, expires_at = issue_grant(user.id, config.receiver_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Ruta directa no configurada") from None
+    return {"url": config.base_url, "receiver_id": config.receiver_id, "token": token, "expires_at": expires_at}
 
 
 @router.get("/v1/sync/updates", response_model=MobileUpdatesPage)
@@ -68,14 +84,16 @@ def mobile_sent(db: Database, user: Account,
     cursor: Annotated[str | None, Query(max_length=1024)] = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 50):
     try:
-        return sent_page(db, cursor, limit, user.id, node_id)
+        signer = optional_signer()
+        return {**sent_page(db, cursor, limit, user.id, node_id), "central_route": central_enabled(), "photos": True,
+                "trust_revision": signer.key_id if signer else None, "nearby_auth": bool(signer and nearby_enabled())}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     except SQLAlchemyError:
         raise HTTPException(status_code=503, detail="No se pudo consultar el historial de envíos") from None
 
 
-@router.post("/v1/mobile/message-status", response_model=OwnMessageStatusPage)
+@router.post("/v1/mobile/message-status", response_model=OwnMessageStatusPage, response_model_exclude_unset=True)
 def own_message_status(payload: OwnMessageStatusRequest, db: Database, user: Account):
     try:
         latest_receipt_id = (
@@ -97,6 +115,7 @@ def own_message_status(payload: OwnMessageStatusRequest, db: Database, user: Acc
             )
         )
         items = []
+        signer = optional_signer()
         for message_id, reception, central in rows:
             confirmed = central and central.state == "DELIVERED" and central.ack_scope == "ACK_CENTRAL" and all((
                 central.central_receiver_id, central.central_receipt_id, central.central_accepted_at,
@@ -108,6 +127,11 @@ def own_message_status(payload: OwnMessageStatusRequest, db: Database, user: Acc
                     "receipt_id": central.central_receipt_id, "accepted_at": central.central_accepted_at},
                 "central_state": central.state if central else None, "central_reason": central.last_error if central else None,
             })
+            if signer:
+                items[-1]["proofs"] = [
+                    proof for scope in ("node", "central") if (receipt := items[-1][scope])
+                    if (proof := signer.receipt(node_id, message_id, receipt))
+                ]
         return {"protocol_version": 1, "items": items}
     except SQLAlchemyError:
         raise HTTPException(status_code=503, detail="No se pudo consultar el estado de los mensajes") from None

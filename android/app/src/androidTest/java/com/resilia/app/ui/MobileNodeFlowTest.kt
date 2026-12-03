@@ -21,6 +21,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /** Prueba opcional con nodo real y cuenta exclusiva: ver docs/android/integracion-movil.md. */
+@RealNodeTest
 class MobileNodeFlowTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val app get() = compose.activity.application as ResiliaApplication

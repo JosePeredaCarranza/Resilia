@@ -38,7 +38,11 @@ data class LoginResponse(
     val token_type: String,
     val expires_in: Int? = null,
     val user: AuthUser,
+    val centralAccess: CentralAccess? = null,
 )
+
+@Serializable
+data class CentralAccess(val url: String, val receiver_id: String, val token: String, val expires_at: Long)
 
 @Serializable
 private data class LoginRequest(val username: String, val password: String)

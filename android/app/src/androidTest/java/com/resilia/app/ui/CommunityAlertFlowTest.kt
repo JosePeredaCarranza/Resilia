@@ -28,6 +28,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
+@RealNodeTest
 class CommunityAlertFlowTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 

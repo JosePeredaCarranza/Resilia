@@ -34,6 +34,12 @@ class SyncScheduler(context: Context) {
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS).build())
     }
 
+    fun requestPhotos() {
+        work.enqueueUniqueWork("node-photos", ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<ReportPhotoWorker>()
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS).build())
+    }
+
     fun retryUploadAt(dueAt: Long) {
         work.enqueueUniqueWork("node-upload-retry-$dueAt", ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<NodeSyncWorker>()
@@ -50,10 +56,23 @@ class SyncScheduler(context: Context) {
         work.cancelUniqueWork("node-reconnect")
         work.cancelUniqueWork("node-retry")
         work.cancelUniqueWork("node-periodic")
+        work.cancelUniqueWork("node-photos")
     }
 
     private companion object {
         const val UPLOAD_RETRY_TAG = "node-upload-retry"
+    }
+}
+
+class ReportPhotoWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        return try {
+            val app = applicationContext as ResiliaApplication
+            val session = app.sessions.restore() ?: return Result.success()
+            if (app.photoSync.sync(session)) Result.success() else Result.retry()
+        } catch (_: IOException) {
+            if (runAttemptCount < 4) Result.retry() else Result.failure()
+        }
     }
 }
 
@@ -65,6 +84,12 @@ class NodeSyncWorker(context: Context, parameters: WorkerParameters) : Coroutine
         if (retryAt > System.currentTimeMillis()) return Result.retry()
         val force = inputData.getBoolean("force", false) && runAttemptCount == 0
         val uploadOnly = inputData.getBoolean("uploadOnly", false)
+        if (!uploadOnly && !inputData.getBoolean("immediate", false)) {
+            val now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+            app.database.integrationDao().trimRelayHistory(
+                session.user.id, now.toString(), now.minus(7, java.time.temporal.ChronoUnit.DAYS).toString(),
+            )
+        }
         val sync = if (uploadOnly) app.synchronizer.uploadPending(session)
             else app.synchronizer.synchronize(session, force)
         val alerts = if (uploadOnly) true else try {

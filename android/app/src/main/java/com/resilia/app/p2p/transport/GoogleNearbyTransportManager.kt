@@ -39,15 +39,18 @@ class GoogleNearbyTransportManager internal constructor(
     private val externalScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val permissionChecker: () -> Boolean,
     private val elapsedMillis: () -> Long = { System.nanoTime() / 1_000_000L },
+    peerIdentity: PeerIdentity? = null,
     delegateFactory: (GoogleNearbyTransportManager) -> NearbyOperationsDelegate
 ) : NearbyTransportContract {
 
-    constructor(
+    internal constructor(
         context: Context,
-        externalScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        externalScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        peerIdentity: PeerIdentity? = null,
     ) : this(
         externalScope = externalScope,
         permissionChecker = { NearbyPermissionsHelper.hasAllPermissions(context.applicationContext) },
+        peerIdentity = peerIdentity,
         delegateFactory = { it.createGoogleDelegate(Nearby.getConnectionsClient(context.applicationContext)) }
     )
 
@@ -59,6 +62,9 @@ class GoogleNearbyTransportManager internal constructor(
     private var startupGeneration = 0
     private val connectionLock = Any()
     private val visibleEndpoints = mutableMapOf<String, VisibleEndpoint>()
+    private val authentication = NearbyLinkAuthentication(peerIdentity, externalScope, connectionLock,
+        HANDSHAKE_TIMEOUT_MS, { endpoint, peer -> updatePeerState(endpoint, peer, state = PeerConnectionState.CONNECTED) },
+        ::failAuthentication, ::enqueueFrame)
 
     private val _peers = MutableStateFlow<kotlin.collections.Map<String, NearbyPeer>>(emptyMap())
     override val peers = _peers.asStateFlow()
@@ -87,11 +93,20 @@ class GoogleNearbyTransportManager internal constructor(
     internal fun onRawPayloadBytesReceived(endpointId: String, rawBytes: ByteArray) {
         FrameCodecValidator.decodeObject(rawBytes).onSuccess { json ->
             val senderId = _peers.value[endpointId]?.peerSenderId
-            if (frameInbox.trySend(IncomingRawFrame(endpointId, senderId, json, rawBytes.size)).isFailure) {
-                Log.w(TAG, "Nearby receive queue full; inventory will reconcile missing frames")
-                recoveryInbox.trySend(NearbyRecovery(endpointId))
-            }
+            authentication.receive(IncomingRawFrame(endpointId, senderId, json, rawBytes.size))
         }
+    }
+
+    private fun enqueueFrame(frame: IncomingRawFrame) {
+        if (frameInbox.trySend(frame).isFailure) {
+            Log.w(TAG, "Nearby receive queue full; inventory will reconcile missing frames")
+            recoveryInbox.trySend(NearbyRecovery(frame.endpointId))
+        }
+    }
+
+    private fun failAuthentication(endpoint: String) {
+        markConnectionFailed(endpoint)
+        delegate.disconnectFromEndpoint(endpoint)
     }
 
     private fun createGoogleDelegate(client: ConnectionsClient): NearbyOperationsDelegate {
@@ -112,6 +127,12 @@ class GoogleNearbyTransportManager internal constructor(
 
         val lifecycleCallback = object : ConnectionLifecycleCallback() {
             override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+                if (authentication.required &&
+                    !authentication.open(endpointId, info.endpointName, currentLocalSenderId, info.rawAuthenticationToken)) {
+                    client.rejectConnection(endpointId)
+                    markConnectionFailed(endpointId)
+                    return
+                }
                 updatePeerState(endpointId, info.endpointName, info.authenticationDigits, PeerConnectionState.CONNECTING)
                 client.acceptConnection(endpointId, payloadCallback).addOnFailureListener { error ->
                     val status = (error as? ApiException)?.statusCode
@@ -122,7 +143,12 @@ class GoogleNearbyTransportManager internal constructor(
             override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
                 val status = result.status.statusCode
                 if (status == ConnectionsStatusCodes.STATUS_OK) {
-                    updatePeerState(endpointId, state = PeerConnectionState.CONNECTED)
+                    if (!authentication.required) updatePeerState(endpointId, state = PeerConnectionState.CONNECTED)
+                    else authentication.exchange(endpointId) { proof, onSent, onFailure ->
+                        client.sendPayload(endpointId, Payload.fromBytes(proof))
+                            .addOnSuccessListener { onSent() }
+                            .addOnFailureListener { onFailure() }
+                    }
                 } else {
                     Log.w(TAG, "Connection result: $status")
                     markConnectionFailed(endpointId)
@@ -279,7 +305,10 @@ class GoogleNearbyTransportManager internal constructor(
         delegate.stopAdvertising()
         delegate.stopDiscovery()
         delegate.stopAllEndpoints()
-        synchronized(connectionLock) { visibleEndpoints.clear() }
+        synchronized(connectionLock) {
+            visibleEndpoints.clear()
+            authentication.clear()
+        }
         _peers.value = emptyMap()
         outgoing.clear()
         while (frameInbox.tryReceive().isSuccess) Unit
@@ -404,6 +433,7 @@ class GoogleNearbyTransportManager internal constructor(
             }
             val peer = previous[endpointId]
             if (peer?.state == PeerConnectionState.CONNECTING && (!outgoingRequestOnly || peer.authDigits == null)) {
+                authentication.remove(endpointId)
                 visibleEndpoints[endpointId]?.let { endpoint ->
                     endpoint.deadline = elapsedMillis() + (CONNECTION_RETRY_BASE_MS shl endpoint.failures)
                     endpoint.failures = (endpoint.failures + 1).coerceAtMost(3)
@@ -423,6 +453,7 @@ class GoogleNearbyTransportManager internal constructor(
     ) {
         if (state == PeerConnectionState.DISCONNECTED || state == PeerConnectionState.FAILED) outgoing.clear(endpointId)
         synchronized(connectionLock) {
+            if (state == PeerConnectionState.DISCONNECTED || state == PeerConnectionState.FAILED) authentication.remove(endpointId)
             visibleEndpoints[endpointId]?.let {
                 if (state == PeerConnectionState.CONNECTED) {
                     it.deadline = elapsedMillis() + CONNECTION_RETRY_BASE_MS

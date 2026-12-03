@@ -12,6 +12,12 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
 object DatabaseMigrations {
+    val FROM_5_TO_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE sync_attempts ADD COLUMN attempted_at INTEGER")
+        }
+    }
+
     val FROM_4_TO_5 = object : Migration(4, 5) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("CREATE INDEX index_pending_peer_deliveries_peer_id_message_id ON pending_peer_deliveries(peer_id, message_id)")

@@ -37,6 +37,7 @@ internal data class IncidentState(
 internal class IncidentViewModel(
     private val create: CreateLocalMessageUseCase,
     private val photos: ReportPhotos,
+    private val prepareUpload: () -> Unit = {},
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(IncidentState())
     val state = mutableState.asStateFlow()
@@ -82,6 +83,7 @@ internal class IncidentViewModel(
                     if (photo != null) {
                         val detail = try {
                             photos.save(result.packet.message.id, photo)
+                            prepareUpload()
                             ""
                         } catch (_: IOException) { " No se pudo guardar la foto." }
                         catch (_: SecurityException) { " No se pudo guardar la foto." }

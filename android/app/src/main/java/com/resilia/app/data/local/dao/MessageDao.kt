@@ -30,7 +30,8 @@ interface MessageDao {
 
     @Query("""
         SELECT * FROM messages
-        WHERE (origin_id = :owner OR received_from IS NOT NULL)
+        WHERE origin_id = :owner OR
+              (received_from IS NOT NULL AND type NOT IN ('CHECK_IN', 'DELIVERY_RECEIPT'))
         ORDER BY priority_rank, created_at, id
     """)
     fun observeVisibleMessages(owner: String): Flow<List<MessageEntity>>

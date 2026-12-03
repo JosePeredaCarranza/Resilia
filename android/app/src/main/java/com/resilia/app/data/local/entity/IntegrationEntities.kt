@@ -24,6 +24,7 @@ data class SyncAttempt(
     @ColumnInfo(name = "retry_at") val retryAt: Long,
     val rejected: Boolean,
     val reason: String?,
+    @ColumnInfo(name = "attempted_at") val attemptedAt: Long? = null,
 )
 
 @Entity(tableName = "sync_state", primaryKeys = ["stream"])

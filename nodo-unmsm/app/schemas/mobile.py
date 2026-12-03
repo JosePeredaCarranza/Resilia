@@ -24,6 +24,7 @@ class OwnMessageStatus(BaseModel):
     central: MobileReceipt | None
     central_state: str | None
     central_reason: str | None
+    proofs: list[dict] = Field(default_factory=list)
 
 
 class OwnMessageStatusPage(BaseModel):
@@ -64,3 +65,7 @@ class MobileSentPage(BaseModel):
     next_cursor: str
     has_more: bool
     receipt_revision: str = "0"
+    central_route: bool = False
+    trust_revision: str | None = None
+    photos: bool = False
+    nearby_auth: bool = False

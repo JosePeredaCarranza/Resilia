@@ -13,6 +13,15 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface IntegrationDao {
+    @Query("""
+        DELETE FROM messages WHERE id IN (
+          SELECT id FROM messages
+          WHERE received_from IS NOT NULL AND origin_id != :owner AND expires_at <= :now
+          ORDER BY expires_at DESC, id DESC LIMIT -1 OFFSET :keep
+        ) OR (received_from IS NOT NULL AND origin_id != :owner AND expires_at <= :cutoff)
+    """)
+    suspend fun trimRelayHistory(owner: String, now: String, cutoff: String, keep: Int = 200): Int
+
     @Query("SELECT * FROM messages ORDER BY priority_rank, created_at, id")
     suspend fun allMessages(): List<MessageEntity>
 
@@ -72,6 +81,17 @@ interface IntegrationDao {
     suspend fun pendingForNode(destination: String, nowIso: String, nowMillis: Long): List<MessageEntity>
 
     @Query("""
+        SELECT m.* FROM messages m
+        LEFT JOIN sync_attempts s ON s.message_id = m.id AND s.destination = :destination
+        WHERE m.origin_id = :owner AND m.received_from IS NULL AND m.min_hop_count = 0
+          AND m.ack_central = 0 AND m.ack_node = 0 AND m.expires_at > :now
+          AND m.type IN ('SOS', 'INCIDENT', 'CHECK_IN') AND m.local_status != 'REJECTED'
+          AND s.message_id IS NULL
+        ORDER BY m.priority_rank, m.created_at, m.id LIMIT 50
+    """)
+    suspend fun pendingForCentral(owner: String, now: String, destination: String): List<MessageEntity>
+
+    @Query("""
         SELECT MIN(s.retry_at) FROM sync_attempts s JOIN messages m ON m.id = s.message_id
         WHERE s.destination = :destination AND s.rejected = 0 AND m.ack_node = 0
         AND (m.received_from IS NULL OR m.received_from != :destination)
@@ -81,6 +101,12 @@ interface IntegrationDao {
 
     @Query("SELECT * FROM sync_attempts WHERE message_id = :id AND destination = :destination")
     suspend fun attempt(id: String, destination: String): SyncAttempt?
+
+    @Query("SELECT * FROM sync_attempts WHERE message_id = :id AND destination = :destination")
+    fun observeAttempt(id: String, destination: String): Flow<SyncAttempt?>
+
+    @Query("UPDATE sync_attempts SET retry_at = 0 WHERE message_id = :id AND destination = :destination AND rejected = 0 AND EXISTS (SELECT 1 FROM messages WHERE id = :id AND origin_id = :owner AND ack_node = 0 AND expires_at > :now)")
+    suspend fun releaseRetry(id: String, destination: String, owner: String, now: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveAttempt(value: SyncAttempt)

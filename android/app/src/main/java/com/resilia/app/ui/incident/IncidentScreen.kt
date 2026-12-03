@@ -107,7 +107,7 @@ internal fun IncidentScreen(model: IncidentViewModel, onBack: () -> Unit) {
             if (state.photo != null) {
                 TextButton(enabled = !state.submitting && !state.saved,
                     onClick = { model.edit { it.copy(photo = null) } }) { Text("Quitar foto") }
-                AppText("La foto se guarda en este dispositivo.", 12f, color = Colors.IncidentMuted)
+                AppText("La foto se comparte por conexión segura con el Centro de Comando.", 12f, color = Colors.IncidentMuted)
             }
             state.feedback?.let { FeatureMessage(it, isError = !state.saved) }
         }

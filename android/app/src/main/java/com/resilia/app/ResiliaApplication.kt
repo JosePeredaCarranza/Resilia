@@ -18,6 +18,7 @@ import com.resilia.app.data.local.CampusLocationCatalog
 import com.resilia.app.data.network.NetworkMonitor
 import com.resilia.app.data.repository.MessageRepository
 import com.resilia.app.p2p.transport.GoogleNearbyTransportManager
+import com.resilia.app.p2p.transport.PeerIdentity
 import com.resilia.app.core.p2p.domain.*
 import com.resilia.app.data.p2p.RoomMessageStore
 import com.resilia.app.data.p2p.ResourcePolicy
@@ -53,7 +54,7 @@ class ResiliaApplication : Application() {
     }
     val database by lazy { ResiliaDatabase.getInstance(this) }
     val messages by lazy { MessageRepository(database.messageDao()) }
-    val transport by lazy { GoogleNearbyTransportManager(this) }
+    val transport by lazy { GoogleNearbyTransportManager(this, peerIdentity = peerIdentity) }
     val network by lazy { NetworkMonitor(this) }
     val preferences by lazy { OfflinePreferencesRepository(this) }
     val mobileSettings by lazy { MobileSettingsStore(this) }
@@ -66,7 +67,11 @@ class ResiliaApplication : Application() {
     @Volatile private var lastSosPosition: SosPosition? = null
     val reportPhotos by lazy { ReportPhotos(this) }
     val senderId by lazy { InstallationIdentity.read(this) }
-    val trust by lazy { MobileTrustVerifier(FileTrustedKeyStore(File(noBackupFilesDir, "trusted-keys.json"))) }
+    private val trustedKeys by lazy { FileTrustedKeyStore(File(noBackupFilesDir, "trusted-keys.json")) }
+    private val peerIdentity by lazy { PeerIdentity(File(noBackupFilesDir, "nearby-certificate.json"), trustedKeys) }
+    private val _meshIdentity by lazy { MutableStateFlow(peerIdentity.current?.let { it.peer_id to it.issued_at } ?: (senderId to 0L)) }
+    val meshIdentity by lazy { _meshIdentity.asStateFlow() }
+    val trust by lazy { MobileTrustVerifier(trustedKeys) }
     private val _trustReady = MutableStateFlow(false)
     val trustReady = _trustReady.asStateFlow()
     val trustRefresh by lazy { applicationScope.async {
@@ -85,11 +90,35 @@ class ResiliaApplication : Application() {
         return SosPosition(fix, reference).also { lastSosPosition = it }
     }
     private val nodeApi by lazy { NodeSyncApi(BuildConfig.AUTH_BASE_URL) }
+    internal val photoSync by lazy {
+        ReportPhotoSync(reportPhotos, database, nodeApi, BuildConfig.AUTH_BASE_URL.trimEnd('/')) { sessions.current.value }
+    }
     val communityAlerts by lazy { CommunityAlertSync(database, nodeApi, BuildConfig.AUTH_BASE_URL.trimEnd('/')) }
     val synchronizer by lazy {
         HttpSynchronizer(database, messages, sessions, nodeApi, trust,
             preferences, senderId, BuildConfig.AUTH_BASE_URL.trimEnd('/'),
-            scheduleUploadRetry = scheduler::retryUploadAt)
+            scheduleUploadRetry = scheduler::retryUploadAt, requestPhotos = { owner, enabled ->
+                photoSync.advertise(owner, enabled)
+                if (enabled) scheduler.requestPhotos()
+            }, renewNearby = { session ->
+                if (peerIdentity.renew) {
+                    try {
+                        val enrollment = withContext(Dispatchers.IO) { peerIdentity.enrollment() }
+                        val certificate = nodeApi.enrollNearby(session.access_token, enrollment)
+                        if (sessions.current.value?.access_token == session.access_token) {
+                            withContext(Dispatchers.IO) { peerIdentity.install(certificate) }
+                            _meshIdentity.value = certificate.peer_id to certificate.issued_at
+                        }
+                    } catch (_: IOException) {
+                        // El certificado local se conserva para el siguiente encuentro.
+                    } catch (_: java.security.GeneralSecurityException) {
+                        // Un fallo del almacén de claves no interrumpe la subida HTTP.
+                    }
+                }
+            }, installTrust = { keys ->
+                withContext(Dispatchers.IO) { trustedKeys.install(keys) }
+                StoredTrustUpdater(database, messages, trust).refresh()
+            })
     }
     val scheduler by lazy { SyncScheduler(this) }
     private val storedMessageChanges by lazy {

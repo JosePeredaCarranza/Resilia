@@ -9,7 +9,7 @@ RESILIA conecta a la comunidad de la Universidad Nacional Mayor de San Marcos (U
 | `android/` · Kotlin, Compose y Room | [Compilar el APK, entender P2P y ejecutar pruebas](docs/android/integracion-movil.md) |
 | `nodo-unmsm/` · FastAPI y PostgreSQL | [Levantar el Nodo y crear cuentas](nodo-unmsm/README.md) |
 | `centro-comando-web/` · React, TypeScript y Vite | [Ejecutar el Centro de Comando](centro-comando-web/README.md) |
-| `servidor-externo/` | Receptor central pendiente. El Nodo ya tiene la cola de salida. |
+| `servidor-externo/` | [Receptor central y ruta de respaldo](nodo-unmsm/README.md#servidor-externo). |
 
 **Lectura técnica:** [Contrato v1](docs/protocols/contrato-integracion-v1.md), [esquema JSON](docs/protocols/resilia-packet-v1.schema.json) y [rutas que implementa el Nodo](docs/backend/api-nodo.md).
 

@@ -121,7 +121,7 @@ class HomeFlowTest {
         compose.onNodeWithText("Pedir SOS").performTouchInput { click() }
         field.assertIsNotFocused()
 
-        compose.onNodeWithText("ENVIAR SOS AHORA", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("ENVIAR SOS AHORA", substring = true).assertIsDisplayed().performClick()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("Alerta SOS guardada").fetchSemanticsNodes().isNotEmpty()
         }

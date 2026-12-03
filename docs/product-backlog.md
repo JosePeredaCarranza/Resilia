@@ -1,76 +1,49 @@
 # Backlog de RESILIA
 
-Estado revisado el 3 de diciembre de 2026 contra [`main` tras integrar el PR #64](https://github.com/JosePeredaCarranza/Resilia/commit/f6b8ff31a7c4872f4666feec27c830768e993bfb). Se mantiene el reparto de interfaces acordado.
+Actualizado el 3 de diciembre de 2026. Se mantiene el reparto de interfaces acordado.
 
-## Prioridades de cierre
+[Parte móvil](#parte-móvil) · [Nodo RESILIA](#nodo-resilia) · [Servidor externo](#servidor-externo) · [Trazabilidad](#trazabilidad-documental)
 
-1. Repetir Android → Nodo → web en la LAN del piloto y validar Nearby entre teléfonos físicos.
-2. Implementar el receptor central y confirmar el retorno de acuses y avisos.
-3. Completar las operaciones de atención, brigadas, recursos y administración de cuentas.
-4. Aprobar las reglas de confianza y privacidad, medir el piloto y entregar guías y evidencia.
+## Parte móvil
 
-## Android
+**Implementación completa.**
 
-Ya funcionan la sesión persistente, la creación de SOS, peligro y check-in sin Internet, las referencias GPS del campus, el historial local, la malla Nearby en segundo plano y la sincronización con el Nodo. El PR #64 separó el envío del historial, conservó los plazos de reintento y evitó repetir la notificación cuando una alerta llega por HTTP y por Nearby. La consulta por Internet entrega resúmenes de SOS y peligro sin datos personales.
+## Nodo RESILIA
 
-| Falta en Android | Backlog | Dependencia |
-|---|---|---|
-| Explicar qué pasó con cada envío. Mostrar su último intento, el motivo si el Nodo lo rechazó y cuándo se puede reintentar. Mostrar el estado de atención cuando esté disponible. | PB-06 | La trazabilidad del envío puede completarse en Android. El estado de atención necesita PB-07. |
-| Limitar el almacenamiento local y liberar espacio sin perder SOS pendientes. | PB-11 | Acordar cuota, retención y orden de eliminación. |
-| Recibir avisos y comprobantes institucionales verificables y autenticar a los pares de Nearby. | PB-08, PB-10, PB-27 | Acordar cómo se distribuyen y revocan claves. Publicación y comprobantes dependen de Nodo y central. |
-| Sincronizar con la central cuando el Nodo no esté disponible. | PB-29 | Receptor central operativo y reglas de acceso y reintento aprobadas. |
-| Aplicar las reglas de privacidad al contenido que se guarda, se retransmite y se muestra en el teléfono. | PB-28 | Acordar qué ubicación, identidad y estados personales se comparten y por cuánto tiempo. |
-| Enviar junto al incidente las fotos que ya se guardan localmente, si se aprueba su transporte. | PB-26 | Baja prioridad. Definir tamaño, destino y privacidad. |
-
-**Validación del piloto.** Queda probar el relevo A → B → C, la continuidad con pantalla apagada, la entrega al Nodo por LAN sin Internet y el alcance GPS en teléfonos. Registrar latencia, batería y tráfico. El emulador y el transporte controlado ya cubren parte de los flujos. PB-01, PB-04, PB-05, PB-30, PB-31 y PB-32.
-
-La consulta de incidentes asignados y el registro de avances por brigadistas se siguen en PB-23. El requisito define el rol y las acciones. Falta acordar en qué cliente se ofrecerán.
-
-## Pendientes y criterios de aceptación
+### Pendientes
 
 | ID | Prioridad | Entrega | Estado | Criterio de aceptación | Depende de |
 |---|---|---|---|---|---|
-| PB-01 | Bloqueante | Acceso estable al Nodo | HTTPS fijo validado en el entorno de prueba. Piloto LAN pendiente. | Levantar el Nodo con su volumen y mantener la misma URL tras reiniciar. Verificar también el acceso LAN durante un corte. | — |
+| PB-01 | Bloqueante | Acceso estable al Nodo | HTTPS disponible en el entorno de pruebas. Falta verificar el acceso LAN del piloto. | Levantar el Nodo con su volumen y mantener la misma URL tras reiniciar. Verificar también el acceso LAN durante un corte. | — |
 | PB-04 | Alta | Consultar emergencias reales en el Centro de Comando | Validado en emulador y web local. Pendiente LAN del piloto. | Un reporte creado offline llega al Nodo al recuperar una ruta. La web consulta el mismo UUID y sus recepciones. | PB-01 |
-| PB-05 | Alta | Relevo P2P con teléfonos físicos | Room y transporte simulado validados. Pendiente en teléfonos. | Probar A → B → C sin enlace A–C, con apagado de pantalla, reintentos y acuses perdidos. Conservar UUID y contar un salto por recepción. | — |
-| PB-06 | Alta | Explicar el estado de mis envíos | Android ya muestra pendiente, acuses P2P/Nodo/central y vencimiento. Guarda los rechazos del Nodo por destino. | Mostrar último intento, motivo de rechazo y reintento cuando corresponda. Presentar el estado de atención por separado en cuanto exista en el backend. | PB-01, PB-07, PB-09 |
-| PB-07 | Alta | Clasificar y gestionar la atención de un reporte | Pendiente. | Validar las transiciones y asignaciones desde la web. Guardar estado, historial, autor y fecha. Requerir confirmación del operador para cerrar. | PB-04, PB-21 |
-| PB-08 | Alta | Publicar avisos institucionales verificables | Validación móvil parcial. | Publicar avisos firmados con permisos explícitos. Acreditar la verificación offline y el retiro de claves. | PB-01 |
-| PB-09 | Alta | Recibir lotes en el servidor central | Cola del Nodo disponible. Falta receptor central. | Autenticar al Nodo, guardar cada UUID una vez y devolver ACK_CENTRAL tras persistir. Recuperar la cola tras un corte y un reinicio. | PB-01 |
-| PB-10 | Media | Sincronizar novedades de vuelta desde la central | Parcial. | Entregar avisos y comprobantes al Nodo y al móvil. Asociar cada comprobante a su UUID y guardar cambios antes de avanzar cursores. | PB-08, PB-09, PB-27 |
-| PB-11 | Media | Recuperar información y limitar almacenamiento | El móvil elimina resúmenes comunitarios vencidos. Queda la política general para Room y adjuntos locales. | Acordar cuota, retención y orden de purga. Liberar espacio preservando los SOS pendientes y restaurar reportes, acuses y pendientes. | PB-01, PB-34 |
-| PB-12 | Media | Entregar un entorno reproducible | Guías locales disponibles. Piloto pendiente. | Repetir el arranque de Android, Nodo y web desde un checkout limpio. Registrar pasos y evidencia de los flujos. | PB-01, PB-04, PB-05 |
-| PB-19 | Alta | Mapa o vista de puntos sin Internet | Android muestra referencias del campus. La web incluye el mapa local. | Verificar el mapa web en la LAN del piloto y mantener accesibles los reportes sin GPS o fuera del área. | PB-04 |
-| PB-20 | Alta | Operar el Centro de Comando en la red local del Nodo | Consulta web local disponible. Piloto y escritura pendientes. | Operar la web por LAN durante un corte. Guardar cambios de atención y sincronizarlos con la central aplicando la regla de conflictos. | PB-01, PB-07, PB-09, PB-19 |
+| PB-05 | Alta | Relevo P2P con teléfonos físicos | Relevo con Room, transporte controlado y autenticación de enlace verificados en pruebas automatizadas. Queda el recorrido físico. | Probar A → B → C sin enlace A–C, con apagado de pantalla, reintentos y acuses perdidos. Conservar UUID y contar un salto por recepción. | — |
+| PB-07 | Alta | Clasificar y gestionar la atención de un reporte | API de atención con estados, auditoría y cierre confirmado. Faltan la interfaz de operación y las asignaciones. | Clasificar y asignar desde el Centro de Comando. Guardar cada avance, operador y fecha. | PB-04, PB-21 |
+| PB-08 | Alta | Publicar avisos institucionales verificables | Publicación por API y firma Ed25519 disponibles. Falta provisionar la clave del piloto y conectar la publicación desde la web. | Publicar desde el Centro de Comando con una cuenta autorizada. Confirmar verificación offline y rotación de claves. | PB-01 |
+| PB-10 | Media | Sincronizar novedades de vuelta desde la central | El Nodo registra la confirmación central y puede firmar el comprobante que consulta Android. Falta importar avisos originados en la central. | Importar novedades sin perder ni duplicar mensajes al paginar después de un corte. | PB-08, PB-09, PB-27 |
+| PB-12 | Media | Entregar un entorno reproducible | Guías locales disponibles. Queda validar el despliegue del piloto. | Repetir el arranque de Android, Nodo y web desde un checkout limpio. Registrar pasos y evidencia de los flujos. | PB-01, PB-04, PB-05 |
+| PB-19 | Alta | Mapa o vista de puntos sin Internet | La web incluye el mapa local. Android resuelve referencias del campus. | Verificar el mapa web en la LAN del piloto y mantener accesibles los reportes sin GPS o fuera del área. | PB-04 |
+| PB-20 | Alta | Operar el Centro de Comando en la red local del Nodo | La consulta web por LAN está disponible. Falta cerrar la operación durante el corte y el retorno de cambios a la central. | Operar la web por LAN durante un corte. Guardar cambios de atención y sincronizarlos con la central aplicando la regla de conflictos. | PB-01, PB-07, PB-09, PB-19 |
 | PB-21 | Media | Administrar brigadas | Pendiente. | Registrar brigadas, disponibilidad y asignaciones con permisos y persistencia. | PB-24 |
 | PB-22 | Media | Administrar recursos de emergencia | Pendiente. | Registrar recursos y asignaciones por incidente. Aplicar las reglas de disponibilidad. | PB-07 |
 | PB-23 | Alta | Consultar incidentes asignados y registrar avances | Pendiente. | Mostrar al brigadista solo sus incidentes asignados. Registrar avances con autor y fecha. | PB-07, PB-21, PB-24 |
 | PB-24 | Alta | Administrar usuarios, roles y permisos | Login y control de roles listos. Administración pendiente. | Habilitar y deshabilitar cuentas y asignar roles. Aplicar permisos en el servidor. | PB-13 |
-| PB-25 | Alta | Consultar información externa autorizada | Pendiente. | Publicar en la central una consulta de solo lectura limitada al rol externo. Mostrar la fecha de actualización. | PB-09, PB-24, PB-28 |
-| PB-26 | Baja | Compartir imágenes de incidentes cuando haya capacidad | Adjuntos locales disponibles. Transporte pendiente de decisión. | Si se aprueba, limitar fotos por tamaño, retención y alcance, preservando la prioridad del mensaje textual. | PB-11, PB-28, PB-34 |
-| PB-27 | Alta | Autenticar pares y verificar mensajes críticos | Android comprueba integridad y verifica firmas con claves autorizadas cuando están instaladas. El enlace Nearby acepta la conexión sin comprobar identidad institucional. | Acordar autenticación de pares y compartir vectores de firma e integridad Android/Python. | PB-08, PB-34 |
-| PB-28 | Alta | Proteger ubicación, identidad y estado personal | Parcial. | Aprobar datos permitidos, retención y alcance por rol. Verificar que payloads, pantallas y registros apliquen esas restricciones. | PB-24, PB-34 |
-| PB-29 | Alta | Sincronizar por la ruta directa a la central | Pendiente. | Sincronizar con la central según la política acordada si el Nodo no responde. Preservar UUID, pendientes y alcance de cada acuse. | PB-09, PB-34 |
 | PB-30 | Alta | Preparar la infraestructura del piloto institucional | Pendiente. | Validar equipo, LAN, energía y responsables del piloto. Comprobar la comunicación protegida con el Nodo. | PB-01, PB-34 |
 | PB-31 | Alta | Ejecutar la matriz de pruebas y la demostración integral | Parcial. | Registrar evidencia de CP-01 a CP-30 y del recorrido físico hasta Nodo, central y web con el mismo UUID. | PB-04, PB-05, PB-09, PB-19, PB-27, PB-30 |
-| PB-32 | Media | Medir usabilidad, batería y tráfico | Pendiente de medición del piloto. | Acordar umbrales y medir creación del SOS, latencia, tráfico y batería en segundo plano. | PB-05, PB-34 |
+| PB-32 | Media | Medir usabilidad, batería y tráfico | Pendiente de medición en el piloto. | Acordar umbrales y medir creación del SOS, latencia, tráfico y batería en segundo plano. | PB-05, PB-34 |
 | PB-33 | Media | Capacitar y entregar el proyecto para operación | Pendiente. | Entregar guías de usuario, operación y recuperación. Registrar responsables, capacitación y aceptación del piloto. | PB-12, PB-30, PB-31, PB-32 |
 | PB-34 | Alta | Cerrar el alcance y los parámetros del contrato v1 | Decisión pendiente. | Aprobar campos, TTL, saltos, tamaño, tolerancia de reloj, acuses, endpoints, TLS y claves. Validar interoperabilidad. | — |
 
-## Funcionalidades implementadas
+### Implementado
 
-| ID | Entrega | Resultado disponible |
+| ID | Entrega | Resultado |
 |---|---|---|
-| PB-02 | Alcance de las alertas comunitarias | SOS y peligro vigentes se comparten como resúmenes con la comunidad autenticada. Los resúmenes excluyen identidad, descripción, ubicación y fotos. Los check-ins se conservan en el historial privado del Nodo. |
-| PB-03 | Alertas de otros móviles por Internet | Una cuenta sin pares cercanos puede recibir una alerta que el Nodo recibió por relevo. Android deduplica el resumen y el paquete Nearby por UUID. Hay prueba instrumentada de la consulta y deduplicación. El relevo físico se sigue en PB-05. |
-| PB-13 | Sesión de la app Android | Acceso con usuario y contraseña. La sesión se guarda cifrada y puede restaurarse sin Internet tras el primer acceso. El usuario puede cerrar sesión desde Perfil. |
-| PB-14 | Creación de reportes offline | SOS, Check-in y Reportar peligro se registran en Room antes de confirmar. La app conserva los pendientes e incorpora referencias de ubicación cuando hay una lectura válida. |
-| PB-15 | Recepción de lotes en el Nodo | El Nodo valida, deduplica y persiste mensajes y recepciones. Android registra `ACK_NODE` después de validar la respuesta. |
-| PB-16 | Historial personal y avisos | Android recupera el historial autenticado de la cuenta y descarga los avisos disponibles mediante cursores. |
-| PB-17 | Consultas web de reportes | El Centro de Comando incorpora consulta de reportes, filtros, detalle y recepciones del Nodo. La validación conjunta está en PB-04. |
-| PB-18 | Cola de salida del Nodo | El Nodo guarda y reintenta lotes dirigidos a la central. El receptor central y la integración real están en PB-09. |
-| PB-35 | Protocolo de intercambio y retransmisión | El motor usa el formato v1, intercambia inventarios, transfiere faltantes, comprueba UUID y contenido, prioriza P1–P5 y aplica vencimiento y saltos. Nearby y Room se integran con el motor. La demostración física se sigue en PB-05. |
-| PB-36 | Trazabilidad técnica básica | Android conserva estados y acuses por separado. El Nodo registra recepciones y la web consulta sus datos. Los avances, las asignaciones y el estado humano de atención se siguen en PB-07 y PB-23. |
+| PB-15 | Recepción de lotes | El Nodo valida, deduplica y devuelve el acuse después de guardar. |
+| PB-17 | Consultas para el Centro de Comando | Listado, filtros, detalle, resumen y recepciones de reportes reales. |
+| PB-18 | Salida persistente | La cola reintenta los lotes hacia la central y conserva la confirmación. |
+
+## Servidor externo
+
+La configuración y la operación del receptor se documentan en el [README del Nodo](../nodo-unmsm/README.md#servidor-externo).
 
 ## Responsables y dependencias
 
@@ -107,9 +80,9 @@ Los códigos identifican hallazgos de la revisión original. Se cierran al verif
 | 5 | Nodo, central y operación web. |
 | 6 | Confianza, piloto, despliegue y entrega. |
 
-El cierre requiere aceptación del ítem, prueba en el entorno correspondiente y PR aprobado. Para el MVP también se necesita un APK, una web de producción, guías y evidencia del recorrido de extremo a extremo.
+El cierre del piloto requiere aceptación de los criterios, una compilación reproducible y evidencia del recorrido de extremo a extremo.
 
-La validación registrada cubre creación y reapertura offline en el emulador (CP-01 a CP-03), relevo con Room y transporte controlado (CP-05 a CP-09, CP-12), recuperación de red hacia FastAPI y PostgreSQL (CP-17, CP-18) y consulta de los mismos UUID y acuses en la web tras reconectar (CP-21, CP-22). Para el piloto quedan las pruebas físicas y por LAN. [Cómo repetir las pruebas de Android](android/integracion-movil.md#pruebas).
+La validación del piloto conserva la matriz CP-01 a CP-30. [Cómo repetir las pruebas de Android](android/integracion-movil.md#pruebas).
 
 ## Trazabilidad documental
 

@@ -38,11 +38,16 @@ class MeshService : Service() {
                 }
                 launch { app.watchCommunityAlerts() }
                 try {
-                    app.mesh.start(app.senderId) { app.trustRefresh.await() }
                     app.trustRefresh.await()
                 }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { stopSelf(); return@launch }
+                launch {
+                    app.meshIdentity.collect { (id, _) ->
+                        app.mesh.stop()
+                        app.mesh.start(id) { app.trustRefresh.await() }
+                    }
+                }
                 launch {
                     app.sessions.current.collect { if (it == null) stopSelf() }
                 }

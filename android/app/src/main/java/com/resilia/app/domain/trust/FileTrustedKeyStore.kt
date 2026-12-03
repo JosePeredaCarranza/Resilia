@@ -4,8 +4,11 @@ import com.resilia.app.core.p2p.model.SignatureVerification
 import com.resilia.app.core.protocol.model.ResiliaMessage
 import com.resilia.app.core.protocol.model.ResiliaMessageType
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Base64
 
 @Serializable
@@ -20,6 +23,21 @@ data class TrustedPublicKey(
 
 /** Archivo privado de provisión; nunca descarga ni confía automáticamente en claves de la red. */
 class FileTrustedKeyStore(private val file: File) : TrustedKeyStore {
+    @Synchronized
+    fun install(keys: List<TrustedPublicKey>) {
+        require(keys.size <= 32 && keys.map { it.keyId }.toSet().size == keys.size)
+        keys.forEach { Ed25519Verification.publicKey(Base64.getUrlDecoder().decode(it.rawPublicKeyBase64Url)) }
+        val directory = file.parentFile ?: error("Ruta privada de claves inválida")
+        val temporary = Files.createTempFile(directory.toPath(), "trusted-keys", ".tmp")
+        try {
+            Files.write(temporary, Json.encodeToString(keys).toByteArray(Charsets.UTF_8))
+            Files.move(temporary, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+    }
+
+    @Synchronized
     override fun findActiveKey(keyId: String): TrustedKeyEntry? = runCatching {
         if (!file.exists()) return null
         val entry = Json.decodeFromString<List<TrustedPublicKey>>(file.readText()).singleOrNull { it.keyId == keyId }

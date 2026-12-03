@@ -24,9 +24,9 @@ internal class SentHistorySync(
     private val messageDao = database.messageDao()
     private val validator = PacketValidator(clock)
 
-    suspend fun download(token: String, owner: String, stream: String): String? {
+    suspend fun download(token: String, owner: String, stream: String): SentResponse? {
         var cursor = integrationDao.syncState(stream)?.cursor
-        var revision: String? = null
+        var latest: SentResponse? = null
         repeat(20) {
             val page = try {
                 api.sent(token, cursor)
@@ -44,11 +44,11 @@ internal class SentHistorySync(
                     integrationDao.saveSyncState(SyncState(stream, page.next_cursor, null))
                 }
             }
-            revision = page.receipt_revision
+            latest = page
             cursor = page.next_cursor
-            if (!page.has_more) return revision
+            if (!page.has_more) return latest
         }
-        return revision
+        return latest
     }
 
     private suspend fun restore(item: SentItem, owner: String) {

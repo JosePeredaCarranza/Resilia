@@ -32,15 +32,17 @@ La malla en segundo plano usa `MeshService` y su notificación persistente. Requ
 
 ### Almacenamiento y confianza
 
-Las migraciones Room conservan mensajes y acuses. Guardar cada acuse y actualizar su indicador se hace en la misma transacción. Android aplica JCS y Ed25519 y solo reconoce avisos o comprobantes institucionales cuando la firma y el permiso de la clave son válidos.
+Las migraciones Room conservan mensajes y acuses. Guardar cada acuse y actualizar su indicador se hace en la misma transacción. El detalle del envío muestra su último intento, rechazo y reintento cuando corresponda. El estado de atención llega del Nodo y se guarda para consultarlo offline.
 
-Cuando exista una provisión institucional, `FileTrustedKeyStore` lee `trusted-keys.json` en `noBackupFilesDir`. Las entradas usan `keyId`, `rawPublicKeyBase64Url` (Ed25519 de 32 bytes), `issuerRole`, `allowedTypes`, `allowedReceiptScopes` y `revoked`. La app verifica de nuevo los mensajes guardados al iniciar. La autenticación de pares y la provisión operativa están en el [backlog](../product-backlog.md).
+Room conserva los reportes propios y los mensajes vigentes por retransmitir. De la caché de mensajes recibidos vencidos conserva hasta 200 de la última semana. Las fotos nuevas ocupan como máximo 50 MiB de espacio reservado y se suben en segundo plano, por HTTPS, después de confirmar el incidente. La conversión a JPEG elimina metadatos.
+
+Android instala las claves públicas del Nodo por HTTPS en almacenamiento privado y vuelve a verificar los mensajes guardados cuando cambian. Cuando la instalación habilita Nearby institucional, cada enlace verifica la firma del teléfono sobre el desafío de Nearby antes de intercambiar reportes. La credencial del teléfono permanece disponible sin Internet.
 
 ## Pruebas
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-.\gradlew.bat :app:connectedDebugAndroidTest
+.\gradlew.bat :app:connectedDebugAndroidTest "-PresiliaAuthBaseUrl=http://127.0.0.1:8000/"
 ```
 
 Las pruebas cubren migraciones, persistencia, HTTP y relevo A → B → C con Room y transporte controlado. Para probar contra un Nodo real, inicia un emulador y configura un Nodo y una cuenta exclusivos de QA. Sustituye la cuenta y la contraseña por las de ese entorno. La contraseña queda visible entre los argumentos de instrumentación.
