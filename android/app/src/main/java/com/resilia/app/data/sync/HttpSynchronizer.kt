@@ -5,6 +5,7 @@ import com.resilia.app.core.p2p.domain.PacketValidator
 import com.resilia.app.core.p2p.model.ProtocolRejectionReason
 import com.resilia.app.core.p2p.model.SignatureVerification
 import com.resilia.app.core.protocol.model.ResiliaMessageType
+import com.resilia.app.data.p2p.ReceiptProcessor
 import com.resilia.app.data.auth.SessionRepository
 import com.resilia.app.data.auth.LoginResponse
 import com.resilia.app.data.local.ResiliaDatabase
@@ -13,6 +14,7 @@ import com.resilia.app.data.local.model.*
 import com.resilia.app.data.preferences.OfflinePreferencesStore
 import com.resilia.app.data.repository.MessageRepository
 import com.resilia.app.domain.trust.MobileTrustVerifier
+import com.resilia.app.domain.trust.TrustedPublicKey
 import com.resilia.app.domain.trust.verificationFor
 import com.resilia.app.ui.offline.OfflineResourceKind
 import java.io.IOException
@@ -23,6 +25,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -38,12 +41,16 @@ class HttpSynchronizer(
     private val destination: String,
     private val clock: Clock = Clock.systemUTC(),
     private val scheduleUploadRetry: (Long) -> Unit = {},
+    private val installTrust: (suspend (List<TrustedPublicKey>) -> Unit)? = null,
+    private val requestPhotos: (suspend (String, Boolean) -> Unit)? = null,
+    private val renewNearby: (suspend (LoginResponse) -> Unit)? = null,
 ) {
     private val uploads = Mutex()
     private val downloads = Mutex()
     private val dao = database.integrationDao()
     private val validator = PacketValidator(clock)
     private val sentHistory = SentHistorySync(database, messages, api, clock)
+    private val central = CentralUpload(database, messages, senderId, clock)
 
     suspend fun synchronize(force: Boolean = false): Result<Instant> {
         val session = try { sessions.restore() } catch (error: IOException) { return Result.failure(error) }
@@ -62,6 +69,16 @@ class HttpSynchronizer(
             try {
                 if (force) dao.retryTransientNow(destination)
                 upload(session)
+            } catch (error: IOException) {
+                val current = sessions.current.value
+                val access = current?.centralAccess
+                if (current?.access_token == session.access_token && access != null &&
+                    (error !is SyncHttpException || error.code >= 500)) {
+                    try { central.send(session.user.id, access) } catch (_: IOException) {
+                        // El reintento al Nodo sigue pendiente y Room conserva los originales.
+                    }
+                }
+                throw error
             } finally {
                 currentCoroutineContext().ensureActive()
                 dao.nextNodeRetryAt(destination, nowIso())?.let(scheduleUploadRetry)
@@ -74,8 +91,18 @@ class HttpSynchronizer(
             ensureSession(session)
             val stream = stream(session.user.id)
             val token = session.access_token
-            val receiptRevision = sentHistory.download(token, session.user.id, "$stream|sent")
-            refreshReceipts(token, session.user.id, stream, receiptRevision)
+            val history = sentHistory.download(token, session.user.id, "$stream|sent")
+            if (history != null) requestPhotos?.invoke(session.user.id, history.photos)
+            history?.trust_revision?.let { refreshTrust(session, it) }
+            if (history?.nearby_auth == true) renewNearby?.invoke(session)
+            val grant = sessions.current.value?.centralAccess
+            if (history?.central_route == true && (grant?.expires_at ?: 0) < clock.instant().epochSecond + 86_400) {
+                try { sessions.saveCentralAccess(session, api.centralAccess(token)) }
+                catch (_: IOException) { /* La central es opcional para completar la sincronización del Nodo. */ }
+            } else if (history != null && !history.central_route && grant != null) {
+                sessions.saveCentralAccess(session, null)
+            }
+            refreshReceipts(token, session.user.id, stream, history?.receipt_revision)
             if (preferences.isResourceEnabled(OfflineResourceKind.NOTICES)) download(token, stream)
             ensureSession(session)
             val now = clock.instant()
@@ -84,6 +111,20 @@ class HttpSynchronizer(
                 dao.saveSyncState(SyncState(stream, previous?.cursor, now.toString()))
             }
             now
+        }
+    }
+
+    private suspend fun refreshTrust(session: LoginResponse, revision: String) {
+        val install = installTrust ?: return
+        val keyStream = "$destination|trust"
+        if (dao.syncState(keyStream)?.cursor == revision) return
+        try {
+            val keys = api.trustedKeys(session.access_token, revision)
+            ensureSession(session)
+            install(keys)
+            dao.saveSyncState(SyncState(keyStream, revision, null))
+        } catch (_: IOException) {
+            // La última lista confiable queda disponible durante un corte.
         }
     }
 
@@ -101,6 +142,31 @@ class HttpSynchronizer(
         }
 
     fun stream(owner: String) = "$destination|$owner|updates"
+
+    fun observeAttempt(id: String) = dao.observeAttempt(id, destination)
+
+    fun observeAttention(id: String) = flow {
+        val session = sessions.current.value ?: return@flow
+        val key = "$destination|${session.user.id}|attention|$id"
+        val saved = dao.syncState(key)
+        saved?.cursor?.let { emit(ReportAttention(it, saved.lastSuccess)) }
+        try {
+            val fresh = api.attention(session.access_token, id)
+            ensureSession(session)
+            dao.saveSyncState(SyncState(key, fresh.state, fresh.updated_at))
+            emit(fresh)
+        } catch (_: IOException) {
+            // El estado previo sigue disponible durante un corte.
+        }
+    }
+
+    suspend fun retryReport(id: String): Result<Unit> {
+        val session = sessions.current.value ?: return Result.failure(IOException("Inicia sesión para enviar."))
+        return syncResult {
+            dao.releaseRetry(id, destination, session.user.id, nowIso())
+            uploadPending(session).getOrThrow()
+        }
+    }
 
     private suspend fun upload(session: LoginResponse) {
         while (true) {
@@ -135,7 +201,8 @@ class HttpSynchronizer(
     private suspend fun scheduleRetry(id: String, reason: String?, rejected: Boolean) {
         val count = ((dao.attempt(id, destination)?.attempts ?: 0) + 1).coerceAtMost(20)
         val delay = (5_000L * (1L shl minOf(count - 1, 13))).coerceAtMost(6 * 60 * 60 * 1000L)
-        dao.saveAttempt(SyncAttempt(id, destination, count, clock.millis() + delay, rejected, reason))
+        val now = clock.millis()
+        dao.saveAttempt(SyncAttempt(id, destination, count, now + delay, rejected, reason, now))
     }
 
     private suspend fun refreshReceipts(token: String, owner: String, stream: String, serverRevision: String?) {
@@ -159,10 +226,25 @@ class HttpSynchronizer(
                         messages.recordDeliveryAck(status.message_id, AckScope.valueOf(it.scope),
                             it.receiver_id, it.receipt_id, it.accepted_at)
                     }
+                    storeProofs(status)
                 }
                 after = rows.last()
                 dao.saveSyncState(SyncState(receiptStream, after, current))
             }
+        }
+    }
+
+    private suspend fun storeProofs(status: OwnStatus) {
+        val processor = ReceiptProcessor(database, messages)
+        for (proof in status.proofs.take(2)) {
+            val message = proof.message
+            if (message.type != ResiliaMessageType.DELIVERY_RECEIPT ||
+                validator.validate(proof, receivingPeer = false) != null ||
+                trust.verificationFor(message) != SignatureVerification.VERIFIED_AUTHORIZED ||
+                (message.payload["message_id"] as? kotlinx.serialization.json.JsonPrimitive)?.content != status.message_id) continue
+            val entity = MessageMapper.toEntity(proof, LocalMessageStatus.RECEIVED, nowIso(), destination,
+                isLocalOrigin = false, incrementHop = false).copy(verificationStatus = SignatureVerification.VERIFIED_AUTHORIZED.name)
+            if (database.messageDao().insertMessageIfAbsent(entity) != -1L) processor.applyAuthorized(message)
         }
     }
 
@@ -186,7 +268,7 @@ class HttpSynchronizer(
                     if (rejection != ProtocolRejectionReason.EXPIRED) {
                         check(rejection == null) { "Paquete HTTP inválido" }
                         val verification = trust.verificationFor(packet.message)
-                        check(verification != SignatureVerification.INVALID_SIGNATURE)
+                        if (verification == SignatureVerification.INVALID_SIGNATURE) return@forEach
                         val entity = MessageMapper.toEntity(packet, LocalMessageStatus.RECEIVED,
                             clock.instant().toString(), destination, false, incrementHop = false)
                         val event = ReceiptEventEntity(messageId = entity.id, ackScope = "RECEIVED_NODE",

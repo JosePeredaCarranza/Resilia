@@ -115,3 +115,26 @@ class MobileReceiptRevision(Base):
 
     owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
     revision: Mapped[str] = mapped_column(String(36))
+
+
+class IncidentPhoto(Base):
+    __tablename__ = "incident_photos"
+    report_id: Mapped[str] = mapped_column(ForeignKey("received_messages.id"), primary_key=True)
+    jpeg: Mapped[bytes] = mapped_column(LargeBinary)
+    expires_at: Mapped[str] = mapped_column(String(20), index=True)
+
+
+class ReportAttention(Base):
+    __tablename__ = "report_attention"
+    report_id: Mapped[str] = mapped_column(ForeignKey("received_messages.id"), primary_key=True)
+    state: Mapped[str] = mapped_column(String(20))
+    updated_at: Mapped[str] = mapped_column(String(20))
+
+
+class ReportAttentionEvent(Base):
+    __tablename__ = "report_attention_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    report_id: Mapped[str] = mapped_column(ForeignKey("report_attention.report_id"), index=True)
+    operator_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    state: Mapped[str] = mapped_column(String(20))
+    happened_at: Mapped[str] = mapped_column(String(20))

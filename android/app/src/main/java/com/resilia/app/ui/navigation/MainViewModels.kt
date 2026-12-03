@@ -22,9 +22,12 @@ import kotlinx.coroutines.flow.map
 internal fun ResiliaApplication.mainViewModelFactory() = viewModelFactory {
     initializer { LoginViewModel(sessions) }
     initializer { createHomeViewModel() }
-    initializer { SosViewModel(creation, messages, ::findSosPosition) }
+    initializer {
+        SosViewModel(creation, messages, ::findSosPosition, synchronizer::observeAttempt,
+            synchronizer::retryReport, synchronizer::observeAttention)
+    }
     initializer { CheckInViewModel(creation) }
-    initializer { IncidentViewModel(creation, reportPhotos) }
+    initializer { IncidentViewModel(creation, reportPhotos, scheduler::requestPhotos) }
     initializer { createOfflineDataViewModel() }
 }
 

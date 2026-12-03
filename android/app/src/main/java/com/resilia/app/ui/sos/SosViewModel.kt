@@ -24,6 +24,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.time.Instant
 import java.time.ZoneId
+import com.resilia.app.core.protocol.model.ResiliaMessageType
+import com.resilia.app.data.local.entity.SyncAttempt
+import com.resilia.app.data.sync.ReportAttention
+import kotlinx.coroutines.flow.Flow
 import java.time.format.DateTimeFormatter
 
 data class SosUiState(
@@ -41,6 +45,10 @@ data class SosUiState(
     val isLoadingMessage: Boolean = false,
     val position: SosPosition? = null,
     val isFindingPosition: Boolean = false,
+    val syncAttempt: SyncAttempt? = null,
+    val isRetrying: Boolean = false,
+    val retryFeedback: String? = null,
+    val attention: ReportAttention? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -48,6 +56,9 @@ class SosViewModel(
     private val createLocalMessageUseCase: CreateLocalMessageUseCase? = null,
     private val messageRepository: MessageRepository? = null,
     private val findPosition: (suspend (waitMillis: Long, refresh: Boolean) -> SosPosition?)? = null,
+    private val observeAttempt: (String) -> Flow<SyncAttempt?> = { flowOf(null) },
+    private val retryReport: (suspend (String) -> Result<Unit>)? = null,
+    private val observeAttention: (String) -> Flow<ReportAttention> = { flowOf() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SosUiState())
@@ -59,6 +70,29 @@ class SosViewModel(
     private var formOpen = false
 
     init {
+        viewModelScope.launch {
+            state.map { current ->
+                current.selectedMessage?.takeIf { stored ->
+                    current.pantallaActual == "TRAZABILIDAD" && stored.message.originId == accountId &&
+                        stored.acknowledgedByNode && stored.message.type in setOf(ResiliaMessageType.SOS, ResiliaMessageType.INCIDENT)
+                }?.message?.id
+            }.distinctUntilChanged().flatMapLatest { id ->
+                if (id == null) flowOf(null) else observeAttention(id).map { id to it }
+            }.collect { result ->
+                if (result != null) _state.update {
+                    if (it.codigoSeguimiento == result.first) it.copy(attention = result.second) else it
+                }
+            }
+        }
+        viewModelScope.launch {
+            state.map { it.codigoSeguimiento }.distinctUntilChanged()
+                .flatMapLatest { id ->
+                    if (id.isBlank()) flowOf(id to null) else observeAttempt(id).map { id to it }
+                }
+                .collect { (id, attempt) ->
+                    _state.update { if (it.codigoSeguimiento == id) it.copy(syncAttempt = attempt) else it }
+                }
+        }
         if (messageRepository != null) viewModelScope.launch {
             val displayedId = state.map { it.codigoSeguimiento }.distinctUntilChanged()
             displayedId.flatMapLatest { id ->
@@ -69,6 +103,25 @@ class SosViewModel(
                         current.copy(selectedMessage = stored)
                     } else current
                 }
+            }
+        }
+    }
+
+    fun retryDelivery() {
+        val current = state.value
+        val owner = accountId ?: return
+        val message = current.selectedMessage ?: return
+        val retry = retryReport ?: return
+        if (current.isRetrying || message.message.originId != owner ||
+            message.acknowledgedByNode || current.syncAttempt?.rejected == true || message.expiresAt <= Instant.now()) return
+        val id = message.message.id
+        _state.update { it.copy(isRetrying = true, retryFeedback = null) }
+        viewModelScope.launch {
+            val result = retry(id)
+            _state.update {
+                if (it.codigoSeguimiento != id || accountId != owner) it
+                else it.copy(isRetrying = false, retryFeedback = if (result.isFailure)
+                    "El reporte sigue guardado. Volveremos a intentar el envío." else null)
             }
         }
     }

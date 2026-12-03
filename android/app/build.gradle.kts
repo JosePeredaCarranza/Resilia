@@ -22,7 +22,7 @@ android {
         versionCode = 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        testInstrumentationRunnerArguments["notClass"] = "com.resilia.app.ui.MobileNodeFlowTest"
+        testInstrumentationRunnerArguments["notAnnotation"] = "com.resilia.app.ui.RealNodeTest"
         buildConfigField("String", "AUTH_BASE_URL", "\"$authBaseUrl\"")
     }
 

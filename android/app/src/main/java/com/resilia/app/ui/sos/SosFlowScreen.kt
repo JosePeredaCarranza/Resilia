@@ -110,6 +110,7 @@ fun SosFlowScreen(
             state = state,
             onVolverClick = cerrarFlujo,
             photo = state.selectedMessage?.takeIf { it.isLocalOrigin }?.message?.id?.let(reportPhoto),
+            onRetryDelivery = viewModel::retryDelivery,
         )
         "ACERCA_DE" -> Box(Modifier.fillMaxSize().background(SosColors.Background).statusBarsPadding().navigationBarsPadding()) {
             AcercaDeScreen(onVolverClick = cerrarFlujo)

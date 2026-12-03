@@ -29,6 +29,18 @@ Los resúmenes comunitarios excluyen identidad, texto libre, ubicación y fotos.
 
 Los acuses `node` y `central` son nulos o incluyen `scope`, `receiver_id`, `receipt_id` y `accepted_at`. `ACK_CENTRAL` exige una entrega confirmada y persistida. Las respuestas HTTP alimentan la trazabilidad local. Los comprobantes institucionales que pueden circular por Nearby siguen el formato firmado del contrato v1.
 
+### Funciones con el Nodo
+
+| Ruta | Acceso y efecto |
+|---|---|
+| `GET /v1/mobile/central-access` | Una cuenta interna obtiene un permiso para enviar reportes propios por la ruta central HTTPS, cuando está configurada. |
+| `GET /v1/mobile/trusted-keys` | Entrega las claves públicas institucionales con su revisión. Android las instala por HTTPS. |
+| `POST /v1/mobile/peer-certificate` | Inscribe la clave P-256 de un teléfono autenticado cuando la instalación habilita Nearby institucional. |
+| `POST /v1/notices` | Un operador publica un aviso firmado. Con firma habilitada, la consulta privada de acuses también incluye los comprobantes disponibles. |
+| `PUT /v1/reports/{id}/photo` | El autor de un incidente confirmado puede subir un JPEG de hasta 1 MiB. Android pide adjuntarlo en el formulario. El Nodo elimina los metadatos y limita el acceso a 30 días. El autor o un operador pueden consultarlo con `GET`. |
+| `GET /v1/reports/{id}/attention` | El autor, un operador o un administrador acceden al estado de atención de un SOS o incidente. |
+| `PUT /v1/reports/{id}/attention` | Un operador registra el avance de `RECIBIDO` a `EN_ATENCION` y luego a `RESUELTO`. El cierre requiere confirmación y cada avance conserva autor y fecha. |
+
 ## Reportes del Centro de Comando
 
 Requieren rol `OPERATOR` o `ADMIN`. Ofrecen lectura histórica, incluidos mensajes con la vigencia de propagación vencida.
@@ -42,6 +54,6 @@ Requieren rol `OPERATOR` o `ADMIN`. Ofrecen lectura histórica, incluidos mensaj
 
 Listado y resumen admiten `type`, `priority`, `origin_id`, `created_from` y `created_to`. Las fechas son inclusivas y usan UTC en segundos. Listado y recepciones ordenan de más reciente a más antiguo, con un identificador como desempate. `limit` admite 1–100 y el valor por defecto es 50. Mantén ruta y filtros al continuar con `next_cursor`. Un cursor nulo indica el final.
 
-El reporte conserva sus campos originales. La API agrega `authenticity`, `ack_node`, `reception_count`, `first_received_at`, `last_received_at` y `min_hop_count` como metadatos. Varias recepciones pueden corresponder al mismo mensaje. La presencia de una firma por sí sola no concede autenticidad. La API operativa de atención queda pendiente.
+El reporte conserva sus campos originales. La API agrega `authenticity`, `ack_node`, `reception_count`, `first_received_at`, `last_received_at` y `min_hop_count` como metadatos. Varias recepciones pueden corresponder al mismo mensaje. La verificación institucional requiere una clave autorizada.
 
 **Errores de consulta:** 400 para cursor inválido o de otro flujo, 404 para un reporte inexistente, 422 para parámetros inválidos y 503 para fallos de almacenamiento.

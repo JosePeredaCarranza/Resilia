@@ -1,6 +1,9 @@
 package com.resilia.app.data.sync
 
 import com.resilia.app.core.protocol.model.ResiliaPacket
+import com.resilia.app.domain.trust.TrustedPublicKey
+import com.resilia.app.p2p.transport.PeerEnrollment
+import com.resilia.app.p2p.transport.PeerCertificate
 import java.io.IOException
 import java.time.Instant
 import java.util.UUID
@@ -15,6 +18,7 @@ import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Serializable
 data class UploadBatch(val protocol_version: Int = 1, val batch_id: String,
@@ -31,7 +35,8 @@ data class NodeReceipt(val scope: String, val receiver_id: String,
     val receipt_id: String, val accepted_at: String)
 @Serializable
 data class OwnStatus(val message_id: String, val node: NodeReceipt? = null,
-    val central: NodeReceipt? = null, val central_state: String? = null, val central_reason: String? = null)
+    val central: NodeReceipt? = null, val central_state: String? = null, val central_reason: String? = null,
+    val proofs: List<ResiliaPacket> = emptyList())
 @Serializable
 data class StatusResponse(val protocol_version: Int, val items: List<OwnStatus>)
 @Serializable
@@ -45,7 +50,15 @@ data class SentItem(val packet: ResiliaPacket, val node: NodeReceipt)
 
 @Serializable
 data class SentResponse(val protocol_version: Int, val items: List<SentItem>,
-    val next_cursor: String, val has_more: Boolean, val receipt_revision: String? = null)
+    val next_cursor: String, val has_more: Boolean, val receipt_revision: String? = null,
+    val central_route: Boolean = false, val trust_revision: String? = null, val photos: Boolean = false,
+    val nearby_auth: Boolean = false)
+
+@Serializable
+internal data class TrustManifest(val revision: String, val keys: List<TrustedPublicKey>)
+
+@Serializable
+data class ReportAttention(val state: String, val updated_at: String? = null)
 
 @Serializable
 data class CommunityAlert(val report_id: String, val type: String, val priority: String,
@@ -68,29 +81,83 @@ class NodeSyncApi(
         .callTimeout(15, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build(),
 ) {
     private val base = baseUrl.trimEnd('/')
+    internal val encryptedTransport = base.toHttpUrlOrNull()?.isHttps == true
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val mediaType = "application/json; charset=utf-8".toMediaType()
 
-    suspend fun upload(token: String, batch: UploadBatch): UploadResponse {
+    internal suspend fun uploadPhoto(token: String, reportId: String, jpeg: ByteArray) {
+        requireResponse(encryptedTransport && isUuid4(reportId) && jpeg.size in 1..1024 * 1024)
+        val request = Request.Builder().url(base + "/v1/reports/$reportId/photo")
+            .header("Authorization", "Bearer $token").put(jpeg.toRequestBody("image/jpeg".toMediaType())).build()
+        execute(request)
+    }
+
+    internal suspend fun attention(token: String, reportId: String): ReportAttention {
+        requireResponse(isUuid4(reportId))
+        val request = Request.Builder().url(base + "/v1/reports/$reportId/attention")
+            .header("Authorization", "Bearer $token").get().build()
+        val result = decode<ReportAttention>(execute(request))
+        requireResponse(result.state in setOf("RECIBIDO", "EN_ATENCION", "RESUELTO") &&
+            (result.updated_at == null || runCatching { Instant.parse(result.updated_at) }.isSuccess))
+        return result
+    }
+
+    internal suspend fun trustedKeys(token: String, revision: String): List<TrustedPublicKey> {
+        val url = (base + "/v1/mobile/trusted-keys").toHttpUrl()
+        requireResponse(url.isHttps)
+        val request = Request.Builder().url(url).header("Authorization", "Bearer $token").get().build()
+        val manifest = decode<TrustManifest>(execute(request))
+        requireResponse(manifest.revision == revision && manifest.keys.size <= 32)
+        return manifest.keys
+    }
+
+    internal suspend fun enrollNearby(token: String, enrollment: PeerEnrollment): PeerCertificate {
+        requireResponse(base.toHttpUrl().isHttps)
+        return decode(post("/v1/mobile/peer-certificate", token, json.encodeToString(enrollment)))
+    }
+
+    suspend fun upload(
+        token: String,
+        batch: UploadBatch,
+        scope: String = "ACK_NODE",
+        receiver: String? = null,
+    ): UploadResponse {
         val body = json.encodeToString(batch).toByteArray(Charsets.UTF_8)
         requireResponse(body.size <= 256 * 1024)
         val response = decode<UploadResponse>(post("/v1/messages/batch", token, body.toRequestBody(mediaType)))
         requireResponse(response.protocol_version == 1 && response.batch_id == batch.batch_id &&
             response.receiver_id.isNotBlank() && response.receiver_id.length <= 128 &&
+            (receiver == null || response.receiver_id == receiver) &&
             response.results.size == batch.messages.size)
         response.results.zip(batch.messages).forEach { (result, packet) ->
             requireResponse(result.message_id == packet.message.id)
             when (result.result) {
                 "ACCEPTED", "ALREADY_PRESENT" -> {
-                    requireResponse(result.ack_scope == "ACK_NODE")
-                    validateReceipt(NodeReceipt("ACK_NODE", response.receiver_id,
-                        result.receipt_id ?: "", result.accepted_at ?: ""), "ACK_NODE")
+                    requireResponse(result.ack_scope == scope)
+                    validateReceipt(NodeReceipt(scope, response.receiver_id,
+                        result.receipt_id ?: "", result.accepted_at ?: ""), scope)
                 }
                 "REJECTED" -> requireResponse(!result.reason.isNullOrBlank() && result.ack_scope == null)
                 else -> throw IOException("Respuesta de lote inválida")
             }
         }
         return response
+    }
+
+    internal suspend fun centralAccess(token: String): com.resilia.app.data.auth.CentralAccess? {
+        val request = Request.Builder().url(base + "/v1/mobile/central-access")
+            .header("Authorization", "Bearer $token").get().build()
+        val result = try { decode<com.resilia.app.data.auth.CentralAccess>(execute(request)) }
+            catch (error: SyncHttpException) {
+                if (error.code == 404) return null
+                throw error
+            }
+        val url = result.url.toHttpUrlOrNull() ?: throw IOException("Dirección central inválida")
+        requireResponse(url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
+            url.query == null && url.fragment == null && result.receiver_id.length in 1..128 &&
+            result.token.startsWith("rsl1.") && result.token.length <= 1024 &&
+            result.expires_at > Instant.now().epochSecond)
+        return result
     }
 
     suspend fun statuses(token: String, ids: List<String>): List<OwnStatus> {

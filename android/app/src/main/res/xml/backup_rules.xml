@@ -7,6 +7,9 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="resilia_personal_data.xml" />
+    <exclude domain="database" path="resilia_messages.db" />
+    <exclude domain="database" path="resilia_messages.db-wal" />
+    <exclude domain="database" path="resilia_messages.db-shm" />
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>

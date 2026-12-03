@@ -72,6 +72,15 @@ class SessionRepository(
         }
     }
 
+    suspend fun saveCentralAccess(session: LoginResponse, access: CentralAccess?) = mutation.withLock {
+        val state = store.read()
+        val active = state.session ?: return@withLock
+        if (active.access_token != session.access_token || active.centralAccess == access) return@withLock
+        val updated = active.copy(centralAccess = access)
+        store.write(state.copy(session = updated))
+        _current.value = updated
+    }
+
     suspend fun logout() {
         mutation.withLock {
             val state = store.read()
