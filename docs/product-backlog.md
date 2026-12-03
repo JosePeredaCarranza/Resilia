@@ -6,7 +6,23 @@ Actualizado el 3 de diciembre de 2026. Se mantiene el reparto de interfaces acor
 
 ## Parte móvil
 
-**Implementación completa.**
+| ID | Entrega | Estado | Resultado |
+|---|---|---|---|
+| PB-02 | Alcance de las alertas comunitarias | Completado | La comunidad autenticada recibe resúmenes vigentes de SOS y peligro. El historial de check-ins es privado. |
+| PB-03 | Alertas de otros móviles por Internet | Completado | Un teléfono aislado recibe el resumen de un reporte que llegó al Nodo por relevo. Si recibe el mismo reporte por Nearby, Android lo identifica por UUID y muestra una sola alerta. |
+| PB-06 | Explicar el estado de cada envío | Completado | El detalle muestra el último intento, el motivo del rechazo y la opción de reintentar cuando corresponde. También permite consultar el estado de atención. |
+| PB-11 | Recuperar información y limitar el almacenamiento | Completado | Room conserva los reportes propios y los pendientes. La app limita la caché de mensajes recibidos vencidos y el espacio reservado para fotos. El historial autenticado recupera los reportes confirmados y sus acuses. |
+| PB-13 | Sesión de la app Android | Completado | Tras el primer acceso, la sesión cifrada se restaura sin Internet. El usuario puede cerrarla desde Perfil. |
+| PB-14 | Creación de reportes sin Internet | Completado | SOS, check-in y peligro se guardan en Room antes de confirmar. El SOS puede incluir una referencia del campus cuando hay una lectura GPS válida. |
+| PB-16 | Historial personal y avisos | Completado | Android restaura el historial de la cuenta, descarga avisos mediante cursores y verifica offline los avisos con firma autorizada. |
+| PB-26 | Envío de fotos de incidentes | Completado | Las fotos elegidas se convierten a JPEG sin metadatos y se suben por HTTPS tras confirmar el reporte en el Nodo. El texto se envía primero y la foto queda disponible para el autor y operadores autorizados. |
+| PB-27 | Autenticación de pares y verificación de mensajes | Completado | Con la autenticación institucional habilitada, Nearby verifica la credencial de instalación y la firma del desafío de cada enlace. Android también verifica las firmas de avisos y comprobantes. |
+| PB-28 | Privacidad de ubicación, identidad y estado personal | Completado | Los resúmenes comunitarios excluyen identidad, texto libre, ubicación y fotos. La app restringe la vista de check-ins ajenos y aplica la preferencia de ubicación al crear reportes. |
+| PB-29 | Ruta directa a la central | Completado | Si falla la conexión con el Nodo, Android puede enviar reportes propios por la ruta HTTPS configurada usando un permiso de alcance limitado. Conserva el UUID y el pendiente de entrega al Nodo. |
+| PB-35 | Intercambio y retransmisión P2P | Completado | El motor v1 intercambia inventarios, solicita faltantes, deduplica y aplica prioridad, vencimiento y límite de saltos. La malla puede funcionar en segundo plano. |
+| PB-36 | Trazabilidad técnica | Completado | Android guarda por separado los acuses P2P, Nodo y central. El estado de atención se consulta como un dato independiente. |
+
+La verificación con teléfonos físicos, por LAN y con mediciones de consumo sigue en el piloto del Nodo (PB-05, PB-31 y PB-32).
 
 ## Nodo RESILIA
 
