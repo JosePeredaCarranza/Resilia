@@ -23,6 +23,13 @@ class EmergencyNotifications(private val context: Context, private val settings:
 
     private val history = context.getSharedPreferences("emergency-notifications", Context.MODE_PRIVATE)
 
+    /**
+     * Usa la primera lectura como punto de partida. Después solo notifica las alertas nuevas que
+     * siguen vigentes, una vez por identificador.
+     *
+     * @param accountId Cuenta a la que pertenece el historial de notificaciones.
+     * @param notices Flujo con los avisos y las alertas que llegan a esa cuenta.
+     */
     suspend fun observe(accountId: String, notices: Flow<List<EmergencyNotice>>) {
         var known = history.getStringSet(accountId, null)
         notices.collect { rows ->

@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** El protocolo v1 transporta los datos del incidente. La foto queda en este dispositivo. */
+/** Guarda las fotos del incidente en el teléfono. Se envían por separado después del reporte. */
 class ReportPhotos(private val context: Context) {
     private val writes = Mutex()
     private val directory get() = File(context.noBackupFilesDir, "incident-photos")
@@ -22,6 +22,15 @@ class ReportPhotos(private val context: Context) {
     fun find(reportId: String): File? =
         runCatching { file(reportId).takeIf(File::isFile) }.getOrNull()
 
+    /**
+     * Guarda la foto como JPEG sin los metadatos del original. Si hay espacio y se guarda bien,
+     * queda listada para enviarse después.
+     *
+     * @param reportId Identificador del incidente al que se adjunta la foto.
+     * @param uri Ubicación de la imagen que eligió el usuario.
+     * @return `true` si la foto se marcó para enviar por primera vez, o `false` si la marca ya
+     *     existía.
+     */
     suspend fun save(reportId: String, uri: Uri) = withContext(Dispatchers.IO) {
         val jpeg = jpeg(ImageDecoder.createSource(context.contentResolver, uri))
         writes.withLock {
@@ -42,6 +51,12 @@ class ReportPhotos(private val context: Context) {
         }
     }
 
+    /**
+     * Enumera solo las fotos que se marcaron para compartir. Las fotos guardadas por versiones
+     * anteriores quedan fuera del envío.
+     *
+     * @return Las fotos marcadas para envío, ordenadas de la más antigua a la más reciente.
+     */
     fun list(): List<File> = directory.listFiles().orEmpty().filter { entry ->
         entry.isFile && File(directory, entry.name + ".share").isFile &&
             runCatching { UUID.fromString(entry.name).toString() == entry.name }.getOrDefault(false)

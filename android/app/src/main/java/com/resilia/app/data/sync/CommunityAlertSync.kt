@@ -30,6 +30,12 @@ class CommunityAlertSync(
 
     fun observeEmergencyNotices(accountId: String) = alerts.observeEmergencyNotices(accountId, stream(accountId))
 
+    /**
+     * Consulta alertas hasta que se cancela la tarea. Aumenta la espera entre consultas si la
+     * conexión falla.
+     *
+     * @param session Sesión autorizada para consultar las alertas de la comunidad.
+     */
     suspend fun watch(session: LoginResponse) {
         var interval = POLL_INTERVAL
         delay(Random.nextLong(0, 500))
@@ -47,6 +53,14 @@ class CommunityAlertSync(
         }
     }
 
+    /**
+     * Guarda en el teléfono los resúmenes vigentes y el punto desde el que debe continuar.
+     *
+     * @param session Sesión de la cuenta que consulta y guarda las alertas.
+     * @param waitMillis Tiempo máximo que el Nodo puede esperar en la primera consulta si ya hay
+     *     una posición guardada.
+     * @return `true` si descargó algún resumen vigente durante la consulta.
+     */
     suspend fun synchronize(session: LoginResponse, waitMillis: Int = 0): Boolean = mutex.withLock {
         val stream = stream(session.user.id)
         var cursor = state.syncState(stream)?.cursor

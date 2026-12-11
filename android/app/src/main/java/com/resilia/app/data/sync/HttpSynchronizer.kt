@@ -63,6 +63,14 @@ class HttpSynchronizer(
         return downloadUpdates(session)
     }
 
+    /**
+     * Envía los reportes sin esperar a que termine la descarga del historial. Si el Nodo falla y
+     * hay un permiso válido, intenta la ruta de respaldo a la central.
+     *
+     * @param session Sesión con la que se autoriza el envío.
+     * @param force Indica si se deben adelantar los reintentos por fallos temporales.
+     * @return El resultado de la ronda de envío al Nodo.
+     */
     suspend fun uploadPending(session: LoginResponse, force: Boolean = false): Result<Unit> = syncResult {
         uploads.withLock {
             ensureSession(session)
@@ -145,6 +153,13 @@ class HttpSynchronizer(
 
     fun observeAttempt(id: String) = dao.observeAttempt(id, destination)
 
+    /**
+     * Consulta el estado de atención del reporte y lo conserva en el teléfono.
+     *
+     * @param id Identificador del reporte cuyo estado de atención se quiere consultar.
+     * @return Un flujo con el estado local, si existe, y después con la respuesta del Nodo, si está
+     *     disponible.
+     */
     fun observeAttention(id: String) = flow {
         val session = sessions.current.value ?: return@flow
         val key = "$destination|${session.user.id}|attention|$id"
@@ -160,6 +175,15 @@ class HttpSynchronizer(
         }
     }
 
+    /**
+     * Si un reporte propio todavía se puede enviar y el fallo fue temporal, intenta enviarlo sin
+     * esperar al próximo reintento automático. Si el Nodo sigue sin responder, el reporte queda
+     * guardado en el teléfono.
+     *
+     * @param id Identificador del reporte propio que se quiere reintentar.
+     * @return El resultado de la ronda de envío al Nodo. El acuse indica si el Nodo recibió ese
+     *     reporte.
+     */
     suspend fun retryReport(id: String): Result<Unit> {
         val session = sessions.current.value ?: return Result.failure(IOException("Inicia sesión para enviar."))
         return syncResult {
@@ -205,6 +229,15 @@ class HttpSynchronizer(
         dao.saveAttempt(SyncAttempt(id, destination, count, now + delay, rejected, reason, now))
     }
 
+    /**
+     * Consulta si la central ya confirmó los reportes que recibió el Nodo. Recuerda hasta dónde
+     * avanzó para continuar en la siguiente sincronización.
+     *
+     * @param token Acceso de la cuenta para consultar sus confirmaciones.
+     * @param owner Cuenta propietaria de los reportes que se consultan.
+     * @param stream Identificador del historial cuya posición se guarda.
+     * @param serverRevision Versión de las confirmaciones que anuncia el Nodo, si la ofrece.
+     */
     private suspend fun refreshReceipts(token: String, owner: String, stream: String, serverRevision: String?) {
         val receiptStream = "$stream|receipts"
         val localRevision = if (serverRevision == null) null else dao.receiptRevision()

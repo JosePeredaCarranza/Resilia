@@ -35,6 +35,13 @@ internal class CampusLocationCatalog(raw: String) {
     private val campus = features.filterNot { it.isLandmark }.flatMap { it.polygons }
     private val landmarks = features.filter { it.isLandmark }
 
+    /**
+     * Describe la posición del usuario con respecto al campus y sus lugares cercanos.
+     *
+     * @param fix Coordenadas y precisión estimada de la lectura.
+     * @return Una referencia del campus, o `null` si la lectura es imprecisa o está a más de 2 km
+     *     del campus.
+     */
     fun findReference(fix: GeoCoordinates): String? {
         val accuracy = fix.accuracyMeters?.takeIf { it in 0.0..50.0 } ?: return null
         val metersPerLongitude = 111_320 * cos(Math.toRadians(fix.lat))

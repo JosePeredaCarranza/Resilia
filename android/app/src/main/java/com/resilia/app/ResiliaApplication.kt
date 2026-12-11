@@ -83,6 +83,14 @@ class ResiliaApplication : Application() {
             locationProvider = { reportLocation.read() })
     }
 
+    /**
+     * Obtiene la ubicación que se puede adjuntar al SOS.
+     *
+     * @param waitMillis Tiempo máximo de espera para una lectura, en milisegundos.
+     * @param refresh Indica si se debe buscar una lectura más reciente.
+     * @return Las coordenadas y una referencia del campus si se puede calcular, o `null` si no hay
+     *     una lectura válida.
+     */
     suspend fun findSosPosition(waitMillis: Long, refresh: Boolean): SosPosition? {
         val fix = reportLocation.read(waitMillis, refresh) ?: return null
         lastSosPosition?.takeIf { it.coordinates == fix }?.let { return it }
@@ -138,6 +146,10 @@ class ResiliaApplication : Application() {
 
     private val communityObservers = MutableStateFlow(0)
 
+    /**
+     * Mantiene activa la consulta de alertas mientras una pantalla o el servicio P2P la necesiten.
+     * Al cancelar la llamada, deja de contar a ese solicitante.
+     */
     suspend fun watchCommunityAlerts() {
         communityObservers.update { it + 1 }
         try { awaitCancellation() }

@@ -116,6 +116,16 @@ class NodeSyncApi(
         return decode(post("/v1/mobile/peer-certificate", token, json.encodeToString(enrollment)))
     }
 
+    /**
+     * Envía un lote y comprueba que cada resultado corresponda al mensaje, al destino y al tipo de
+     * acuse esperados.
+     *
+     * @param token Acceso autorizado para el destino del lote.
+     * @param batch Paquetes que se quieren enviar juntos e identificador del lote.
+     * @param scope Tipo de acuse esperado, del Nodo o de la central.
+     * @param receiver Identificador del receptor, si debe ser uno en particular.
+     * @return La respuesta validada del lote, con el resultado de cada mensaje.
+     */
     suspend fun upload(
         token: String,
         batch: UploadBatch,
@@ -144,6 +154,13 @@ class NodeSyncApi(
         return response
     }
 
+    /**
+     * Solicita al Nodo autorización para enviar reportes propios a la central.
+     *
+     * @param token Acceso de la cuenta para pedir autorización al Nodo.
+     * @return El permiso temporal y la dirección de la central, o `null` si la ruta no está
+     *     disponible.
+     */
     internal suspend fun centralAccess(token: String): com.resilia.app.data.auth.CentralAccess? {
         val request = Request.Builder().url(base + "/v1/mobile/central-access")
             .header("Authorization", "Bearer $token").get().build()

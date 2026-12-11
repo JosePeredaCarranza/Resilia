@@ -30,6 +30,11 @@ class AndroidSessionStore(
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * Lee la sesión cifrada. Si el archivo existe y no se puede leer, informa el error.
+     *
+     * @return La sesión y los cierres pendientes. Devuelve un estado vacío si falta el archivo.
+     */
     override suspend fun read(): SessionState = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
@@ -58,6 +63,12 @@ class AndroidSessionStore(
         }
     }
 
+    /**
+     * Cifra la sesión con una clave de Android y reemplaza el archivo solo después de terminar la
+     * escritura.
+     *
+     * @param state Sesión actual y accesos que se deben invalidar en el Nodo.
+     */
     override suspend fun write(state: SessionState) = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
