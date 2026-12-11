@@ -30,6 +30,13 @@ internal class NearbyLinkAuthentication(
         return true
     }
 
+    /**
+     * Envía la prueba de identidad de este teléfono. El enlace queda listo cuando se acepta el
+     * envío de esa prueba y se verifica la del otro teléfono.
+     *
+     * @param endpoint Identificador del enlace que se está autenticando.
+     * @param send Operación que envía la prueba y avisa si Nearby aceptó o rechazó el envío.
+     */
     fun exchange(endpoint: String, send: (ByteArray, () -> Unit, () -> Unit) -> Unit) {
         val link = synchronized(lock) { links[endpoint] }
         if (link == null) {

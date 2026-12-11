@@ -21,6 +21,11 @@ class SessionRepository(
     val current = _current.asStateFlow()
     private var restored = false
 
+    /**
+     * Recupera la sesión guardada sin consultar al Nodo.
+     *
+     * @return La sesión guardada, o `null` si el teléfono no tiene una.
+     */
     suspend fun restore(): LoginResponse? = mutation.withLock {
         if (restored) return@withLock _current.value
         val session = store.read().session
@@ -32,6 +37,13 @@ class SessionRepository(
         session
     }
 
+    /**
+     * Valida las credenciales con el Nodo y guarda la sesión antes de dar acceso a la app.
+     *
+     * @param username Nombre de usuario ingresado en la pantalla de acceso.
+     * @param password Contraseña ingresada por el usuario.
+     * @return La sesión que se guardó después de validar el acceso.
+     */
     suspend fun login(username: String, password: String): LoginResponse {
         val session = authenticate(username, password)
         if (!session.hasValidCredentials()) throw InvalidLoginResponseException()
@@ -49,6 +61,14 @@ class SessionRepository(
     suspend fun saveProfile(session: LoginResponse, profile: ProfileUpdate): LoginResponse =
         updateAccount(session) { token -> writeProfile(token, profile) }
 
+    /**
+     * Solo aplica la respuesta del perfil si la misma sesión sigue abierta. Así, una respuesta
+     * tardía no actualiza la cuenta que se abrió después.
+     *
+     * @param session Sesión con la que se inició la consulta o edición del perfil.
+     * @param request Operación que usa el acceso de la sesión para obtener los datos del perfil.
+     * @return La sesión con los datos de perfil actualizados.
+     */
     private suspend fun updateAccount(
         session: LoginResponse,
         request: suspend (String) -> AuthUser,
@@ -81,6 +101,10 @@ class SessionRepository(
         _current.value = updated
     }
 
+    /**
+     * Cierra la sesión en el teléfono aunque no haya Internet. Deja pendiente avisar al Nodo para
+     * que invalide ese acceso.
+     */
     suspend fun logout() {
         mutation.withLock {
             val state = store.read()
@@ -92,6 +116,10 @@ class SessionRepository(
         }
     }
 
+    /**
+     * Avisa al Nodo de los cierres pendientes. Si la conexión falla, conserva los que quedan para
+     * el próximo intento.
+     */
     suspend fun flushPendingRevocations() {
         revocation.withLock {
             for (token in store.read().pendingRevocations) {

@@ -17,6 +17,12 @@ class ReceiptProcessor(private val database: ResiliaDatabase, private val messag
             text("receiver_id"), text("receipt_id"), text("accepted_at"))
     }
 
+    /**
+     * Busca acuses autorizados que llegaron antes que el reporte original y los aplica al
+     * encontrarlo.
+     *
+     * @param originalId Identificador del reporte al que pertenecen los acuses.
+     */
     suspend fun applyPreviouslyReceived(originalId: String) {
         database.integrationDao().receiptsFor(originalId).filter { it.verificationStatus == "VERIFIED_AUTHORIZED" }
             .map(MessageMapper::toPacket).forEach {

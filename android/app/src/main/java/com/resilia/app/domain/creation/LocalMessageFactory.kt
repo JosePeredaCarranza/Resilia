@@ -22,6 +22,15 @@ class LocalMessageFactory(
     private val checkInTtl: Duration = Duration.ofHours(12)
 ) {
 
+    /**
+     * Crea el mensaje con prioridad y vigencia según su tipo. El contador de saltos empieza en cero
+     * porque el reporte todavía se encuentra en el teléfono de origen.
+     *
+     * @param request Datos del reporte que se quiere convertir en un mensaje.
+     * @param originId Identificador de la cuenta que creó el reporte.
+     * @param now Fecha y hora de creación, usadas también para calcular el vencimiento.
+     * @return El paquete listo para guardar y enviar.
+     */
     fun createPacket(
         request: LocalCreationRequest,
         originId: String,

@@ -19,6 +19,14 @@ class ReceiveMessageUseCase(
         SignatureVerification.UNVERIFIED_KEY
     }
 ) {
+    /**
+     * Comprueba el paquete antes de guardarlo. Un comprobante de entrega solo se acepta si lo firmó
+     * una clave autorizada para ese tipo de acuse.
+     *
+     * @param packet Mensaje y datos de tránsito que envió el otro teléfono.
+     * @param receivedFrom Identificador del teléfono que entregó el paquete.
+     * @return Indica si se guardó, ya estaba guardado, se rechazó o falló el almacenamiento.
+     */
     suspend fun receive(
         packet: ResiliaPacket,
         receivedFrom: String

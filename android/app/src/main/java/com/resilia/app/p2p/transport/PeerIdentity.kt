@@ -52,6 +52,12 @@ internal class PeerIdentity(
     val current: PeerCertificate? get() = certificate
     val renew: Boolean get() = certificate?.let { trustedKeys.findActiveKey(it.key_id) == null } ?: true
 
+    /**
+     * Prepara el identificador y la clave pública para inscribir este teléfono. La clave privada
+     * queda guardada en Android.
+     *
+     * @return El identificador de la instalación y su clave pública.
+     */
     @Synchronized
     fun enrollment(): PeerEnrollment {
         val store = keyStore()
@@ -67,6 +73,11 @@ internal class PeerIdentity(
         return PeerEnrollment(peerId(publicKey), encode(publicKey))
     }
 
+    /**
+     * Guarda el certificado si lo firmó el Nodo y corresponde a la clave de esta instalación.
+     *
+     * @param value Certificado de instalación emitido por el Nodo.
+     */
     @Synchronized
     fun install(value: PeerCertificate) {
         val own = enrollment()
@@ -96,6 +107,16 @@ internal class PeerIdentity(
         Json.encodeToString(PeerProof(own, encode(bytes))).toByteArray()
     }.getOrNull()
 
+    /**
+     * Verifica el certificado del otro teléfono y su firma para esta conexión de Nearby. Una firma
+     * de otro enlace no sirve para el actual.
+     *
+     * @param body Prueba con el certificado y la firma del otro teléfono.
+     * @param expectedPeer Identificador que el otro teléfono anunció al conectarse.
+     * @param channelToken Desafío que Nearby generó para esta conexión.
+     * @return `true` si el certificado es de confianza y la firma corresponde al otro teléfono y a
+     *     este enlace.
+     */
     fun verifyProof(body: JsonObject, expectedPeer: String, channelToken: ByteArray): Boolean = runCatching {
         val proof = Json.decodeFromJsonElement(PeerProof.serializer(), body)
         val cert = proof.certificate

@@ -25,6 +25,13 @@ internal class ReportPhotoSync(
         if (dao.syncState(key)?.cursor != value) dao.saveSyncState(SyncState(key, value, null))
     }
 
+    /**
+     * Sube por HTTPS las fotos elegibles de incidentes propios confirmados por el Nodo.
+     *
+     * @param session Sesión de la cuenta cuyos adjuntos se quieren sincronizar.
+     * @return `false` si alcanzó el límite de la ronda y quedan fotos por procesar. En los demás
+     *     casos devuelve `true`.
+     */
     suspend fun sync(session: LoginResponse): Boolean {
         if (!api.encryptedTransport || dao.syncState(capability(session.user.id))?.cursor != "true") return true
         var sent = 0

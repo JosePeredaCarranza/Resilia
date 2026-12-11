@@ -21,8 +21,15 @@ data class TrustedPublicKey(
     val revoked: Boolean = false,
 )
 
-/** Archivo privado de provisión; nunca descarga ni confía automáticamente en claves de la red. */
+/** Guarda en un archivo privado las claves públicas que la app usa para verificar mensajes sin conexión. */
 class FileTrustedKeyStore(private val file: File) : TrustedKeyStore {
+    /**
+     * Comprueba las claves nuevas antes de sustituir la lista guardada. La app usa esa copia para
+     * verificar mensajes sin conexión.
+     *
+     * @param keys Lista de claves públicas y tipos de mensajes que cada una tiene permiso para
+     *     firmar.
+     */
     @Synchronized
     fun install(keys: List<TrustedPublicKey>) {
         require(keys.size <= 32 && keys.map { it.keyId }.toSet().size == keys.size)

@@ -26,6 +26,15 @@ class PacketValidator(
         explicitNulls = true
     }
 
+    /**
+     * Comprueba la versión, el contenido, el tamaño, la vigencia y el número de saltos del paquete.
+     *
+     * @param packet Mensaje y datos de tránsito que se quieren validar.
+     * @param receivingPeer Indica que el mensaje llega por Nearby y necesita espacio para un salto
+     *     más.
+     * @param allowExpired Permite leer mensajes vencidos al recuperar el historial.
+     * @return El motivo de rechazo, o `null` si el paquete cumple las reglas.
+     */
     fun validate(
         packet: ResiliaPacket,
         receivingPeer: Boolean = true,

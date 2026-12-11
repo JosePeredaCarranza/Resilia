@@ -34,6 +34,14 @@ class PeerSession(
     val submittedIds: MutableSet<String> = mutableSetOf()
     private val retiredRemoteSessions = ArrayDeque<String>()
 
+    /**
+     * Reinicia el intercambio si el mismo teléfono abre una sesión nueva. Descarta los saludos de
+     * sesiones anteriores que aún recuerda.
+     *
+     * @param sessionId Identificador de la sesión nueva que anunció el otro teléfono.
+     * @param senderId Identificador del teléfono que envió el saludo.
+     * @return `true` si se aceptó la sesión nueva y se reinició el intercambio.
+     */
     fun recoverRemoteSession(sessionId: String, senderId: String): Boolean {
         val previous = remoteSessionId ?: return false
         if (senderId != remoteSenderId || sessionId == previous || sessionId in retiredRemoteSessions) return false

@@ -11,6 +11,16 @@ class PropagationPolicy(
     fun evaluate(packet: ResiliaPacket): PropagationDecision =
         evaluate(packet.message.id, packet.message.expiresAt, packet.transit.hopCount, packet.message.maxHops)
 
+    /**
+     * Decide si un mensaje puede pasar a otro teléfono según su vigencia, los saltos que le quedan
+     * y si ya se resolvió.
+     *
+     * @param id Identificador que se usa para comprobar si el reporte ya se resolvió.
+     * @param expiresAt Fecha y hora de vencimiento, en UTC.
+     * @param hopCount Saltos registrados hasta el momento.
+     * @param maxHops Máximo de saltos que admite el mensaje.
+     * @return Si puede retransmitirse o la razón por la que debe detenerse.
+     */
     fun evaluate(id: String, expiresAt: String, hopCount: Int, maxHops: Int): PropagationDecision {
         if (isResolved(id)) {
             return PropagationDecision.RESOLVED

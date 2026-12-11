@@ -94,6 +94,12 @@ interface MessageDao {
     @Query("SELECT * FROM receipt_events WHERE message_id = :messageId ORDER BY recorded_at ASC")
     suspend fun getReceiptEventsForMessage(messageId: String): List<ReceiptEventEntity>
 
+    /**
+     * Guarda el acuse y actualiza el estado de entrega en la misma operación. Si ese acuse ya
+     * existe, no lo vuelve a contar.
+     *
+     * @param event Confirmación de recepción con el mensaje, su destino y la fecha.
+     */
     @Transaction
     suspend fun recordAck(event: ReceiptEventEntity) {
         if (getById(event.messageId) == null || insertReceiptEvent(event) == -1L) return
@@ -104,6 +110,15 @@ interface MessageDao {
         }
     }
 
+    /**
+     * Guarda el mensaje y su registro de recepción juntos. Si el identificador ya existe, comprueba
+     * el contenido antes de tratarlo como una copia.
+     *
+     * @param entity Mensaje que se quiere guardar en la base local.
+     * @param receiptEvent Registro de cómo y cuándo llegó el mensaje.
+     * @return Si se guardó, ya existía una copia igual o se encontró el mismo identificador con
+     *     otro contenido.
+     */
     @Transaction
     suspend fun persistIncomingMessage(
         entity: MessageEntity,

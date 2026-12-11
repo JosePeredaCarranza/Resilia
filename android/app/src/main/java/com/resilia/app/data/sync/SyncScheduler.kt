@@ -40,6 +40,11 @@ class SyncScheduler(context: Context) {
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS).build())
     }
 
+    /**
+     * Deja un reintento programado a partir de la hora guardada, por si la app se cierra antes.
+     *
+     * @param dueAt Hora a partir de la cual se puede reintentar el envío, en milisegundos Unix.
+     */
     fun retryUploadAt(dueAt: Long) {
         work.enqueueUniqueWork("node-upload-retry-$dueAt", ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<NodeSyncWorker>()
