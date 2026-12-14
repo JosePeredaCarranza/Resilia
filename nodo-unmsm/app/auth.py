@@ -11,8 +11,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .models import AuthSession, LoginFailure, User
-from .security import hash_token, new_session_token, verify_password
+from .models import AuthSession, BluetoothUploadGrant, LoginFailure, User
+from .security import bluetooth_upload_key, hash_token, new_session_token, verify_password
 
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
@@ -130,6 +130,10 @@ def login(payload: LoginRequest, db: Annotated[Session, Depends(get_db)]) -> Log
         token_hash=hash_token(token),
         user_id=user.id,
     ))
+    db.flush()
+    db.add(BluetoothUploadGrant(
+        session_hash=hash_token(token), grant_hash=hash_token(bluetooth_upload_key(token)),
+    ))
     db.execute(delete(LoginFailure).where(LoginFailure.principal_hash == principal_hash))
     ensure_public_identifier(db, user)
     db.commit()
@@ -200,5 +204,6 @@ def logout(
     authorization: Annotated[str | None, Header()] = None,
 ) -> None:
     token = bearer_token(authorization)
+    db.execute(delete(BluetoothUploadGrant).where(BluetoothUploadGrant.session_hash == hash_token(token)))
     db.execute(delete(AuthSession).where(AuthSession.token_hash == hash_token(token)))
     db.commit()

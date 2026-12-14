@@ -26,3 +26,8 @@ def new_session_token() -> str:
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def bluetooth_upload_key(token: str) -> str:
+    """El receptor de Windows solo recibe una clave limitada a la subida de lotes."""
+    return hash_token("resilia:bt-upload:v1:" + token)

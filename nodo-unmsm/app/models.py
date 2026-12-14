@@ -29,6 +29,16 @@ class AuthSession(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
 
 
+class BluetoothUploadGrant(Base):
+    """Credencial para entregar lotes. Caduca con la sesión original."""
+
+    __tablename__ = "bluetooth_upload_grants"
+    grant_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    session_hash: Mapped[str] = mapped_column(
+        ForeignKey("auth_sessions.token_hash", ondelete="CASCADE"), unique=True,
+    )
+
+
 class LoginFailure(Base):
     __tablename__ = "login_failures"
     __table_args__ = (Index("ix_login_failures_principal_time", "principal_hash", "happened_at"),)

@@ -44,6 +44,8 @@ class HttpSynchronizer(
     private val installTrust: (suspend (List<TrustedPublicKey>) -> Unit)? = null,
     private val requestPhotos: (suspend (String, Boolean) -> Unit)? = null,
     private val renewNearby: (suspend (LoginResponse) -> Unit)? = null,
+    private val deliver: suspend (LoginResponse, UploadBatch) -> UploadResponse =
+        { session, batch -> api.upload(session.access_token, batch) },
 ) {
     private val uploads = Mutex()
     private val downloads = Mutex()
@@ -143,6 +145,13 @@ class HttpSynchronizer(
 
     fun stream(owner: String) = "$destination|$owner|updates"
 
+    /** Al detectar el Nodo, adelanta solo los pendientes con fallo temporal. */
+    internal suspend fun onNodeEncounter(session: LoginResponse): Result<Unit> = syncResult {
+        if (dao.nextNodeRetryAt(destination, nowIso()) != null) {
+            uploadPending(session, force = true).getOrThrow()
+        }
+    }
+
     fun observeAttempt(id: String) = dao.observeAttempt(id, destination)
 
     fun observeAttention(id: String) = flow {
@@ -175,7 +184,7 @@ class HttpSynchronizer(
             if (pending.isEmpty()) return
             val packets = pending.map(MessageMapper::toPacket)
             val batch = UploadBatch(batch_id = UUID.randomUUID().toString(), sender_id = senderId, messages = packets)
-            val response = try { api.upload(session.access_token, batch) }
+            val response = try { deliver(session, batch) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 database.withTransaction { pending.forEach { scheduleRetry(it.id, null, false) } }

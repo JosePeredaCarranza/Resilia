@@ -4,23 +4,44 @@ import random
 import time
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import ValidationError
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from ..auth import require_roles
+from ..auth import current_user, unauthorized
 from ..core.json_objects import unique_object
 from ..database import get_db
-from ..models import User
+from ..models import AuthSession, BluetoothUploadGrant, User
+from ..security import hash_token
 from ..schemas.messages import MAX_BATCH_BYTES, BatchResult, MessageBatch
 from ..services.ingest import ingest_batch
 
 
 router = APIRouter(prefix="/v1/messages", tags=["mensajes"])
 node_id = os.getenv("RESILIA_NODE_ID", "resilia-unmsm-01")
-node_member = require_roles("UNIVERSITY_USER", "BRIGADIST", "OPERATOR", "ADMIN")
+
+
+def node_member(
+    db: Annotated[Session, Depends(get_db)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> User:
+    """Solo este endpoint acepta el permiso de entrega. Se comprueba la sesión en cada lote."""
+    if authorization and authorization.startswith("Bluetooth "):
+        grant = authorization.removeprefix("Bluetooth ")
+        user = db.scalar(
+            select(User).join(AuthSession, AuthSession.user_id == User.id)
+            .join(BluetoothUploadGrant, BluetoothUploadGrant.session_hash == AuthSession.token_hash)
+            .where(BluetoothUploadGrant.grant_hash == hash_token(grant))
+        )
+        if user is None or not user.is_active:
+            raise unauthorized()
+    else:
+        user = current_user(db, authorization)
+    if user.role not in {"UNIVERSITY_USER", "BRIGADIST", "OPERATOR", "ADMIN"}:
+        raise HTTPException(status_code=403, detail="Acceso no autorizado")
+    return user
 
 
 def reject_non_json_number(value):

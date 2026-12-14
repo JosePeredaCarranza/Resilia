@@ -17,6 +17,23 @@ docker compose exec api python -m app.create_user operador --role OPERATOR
 
 Compose publica la API en la interfaz local de la PC. Para un despliegue externo, publica las rutas necesarias mediante un proxy HTTPS. Cuando la web y la API usan orígenes distintos, configura `RESILIA_CORS_ORIGINS` con los orígenes exactos, separados por comas y sin ruta ni barra final. Después aplica el cambio con `docker compose up -d api`.
 
+## Recibir reportes de Android por Bluetooth en Windows
+
+Con la sesión y los permisos de dispositivos cercanos preparados, la persona solo pulsa SOS. El teléfono busca el Nodo sin pedir emparejamiento, PIN ni selección de equipo. La laptop necesita Bluetooth, el receptor de Windows y el Nodo local activo. Docker ejecuta la API y PostgreSQL.
+
+### Preparación del equipo por TI
+
+1. Prepara Docker y las cuentas. Instala las dependencias de `centro-comando-web` con `npm ci`. En Windows usa Python 3.14 con `cryptography` y Bluetooth clásico. El anuncio de proximidad también requiere BLE en modo periférico.
+2. Desde `nodo-unmsm`, ejecuta `python windows/identidad.py` antes de compilar Android. Guarda la clave privada en el perfil de Windows, fuera del proyecto. Solo la dirección y el certificado público se escriben en `android/nodos.local`. La app usa las entradas de este archivo al compilar. Si cambia la identidad o el adaptador, actualiza el archivo y redistribuye el APK. Sin directorio siguen disponibles la API y Nearby entre celulares.
+3. Ejecuta `.\windows\iniciar.ps1` con `-Entorno RUTA` y `-Proyecto NOMBRE` si corresponde. Mantén abierta la terminal. La web escucha en `http://127.0.0.1:5173/`. Para comprobar solo la API y las radios usa `python windows/receptor.py --puerto 8000 --verificar` con el puerto configurado.
+4. Antes de la emergencia, inicia sesión con acceso al mismo Nodo y concede los permisos de dispositivos cercanos. En un laboratorio con la API en `http://127.0.0.1:PUERTO/`, usa `-PrepararTelefono` para instalar por USB y completar el primer acceso. Retira el cable.
+
+### Comprobar la entrega
+
+En un entorno aislado, usa un teléfono sin emparejar y con Bluetooth encendido. Desactiva wifi y datos, crea un SOS de prueba y comprueba el mismo identificador en **Mis envíos** y en el Centro de Comando. Repite con el receptor inicialmente apagado para comprobar el reintento al detectarlo. Comprueba que el reenvío conserva una sola ficha.
+
+El anuncio BLE adelanta los reintentos. Android también busca el servicio por la dirección registrada si falta el anuncio. TLS 1.3 verifica el certificado antes de transmitir por RFCOMM. El permiso de entrega solo permite subir lotes y vence con la sesión. El receptor devuelve el resultado del Nodo después de que persista la transacción. La atención de Seguridad se registra por separado.
+
 ## Ejecutar sin Docker
 
 ```powershell

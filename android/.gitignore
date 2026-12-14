@@ -1,6 +1,8 @@
 *.iml
 .gradle
+/.kotlin/
 /local.properties
+/nodos.local
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml

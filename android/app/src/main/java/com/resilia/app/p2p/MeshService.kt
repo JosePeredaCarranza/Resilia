@@ -37,6 +37,14 @@ class MeshService : Service() {
                     return@launch
                 }
                 launch { app.watchCommunityAlerts() }
+                launch {
+                    app.laptop.encounters().collect {
+                        val current = app.sessions.current.value ?: return@collect
+                        if (app.laptop.enabled(current.user.id)) {
+                            app.synchronizer.onNodeEncounter(current)
+                        }
+                    }
+                }
                 try {
                     app.trustRefresh.await()
                 }

@@ -122,9 +122,16 @@ class NodeSyncApi(
         scope: String = "ACK_NODE",
         receiver: String? = null,
     ): UploadResponse {
-        val body = json.encodeToString(batch).toByteArray(Charsets.UTF_8)
-        requireResponse(body.size <= 256 * 1024)
-        val response = decode<UploadResponse>(post("/v1/messages/batch", token, body.toRequestBody(mediaType)))
+        val body = encodeUpload(batch)
+        val reply = post("/v1/messages/batch", token, body.toRequestBody(mediaType))
+        return validateUpload(batch, reply, scope, receiver)
+    }
+
+    /** El mismo acuse del Nodo debe corresponder al lote y a cada mensaje, sin importar el enlace. */
+    internal fun validateUpload(
+        batch: UploadBatch, reply: String, scope: String = "ACK_NODE", receiver: String? = null,
+    ): UploadResponse {
+        val response = decode<UploadResponse>(reply)
         requireResponse(response.protocol_version == 1 && response.batch_id == batch.batch_id &&
             response.receiver_id.isNotBlank() && response.receiver_id.length <= 128 &&
             (receiver == null || response.receiver_id == receiver) &&
@@ -249,6 +256,15 @@ class NodeSyncApi(
         catch (error: Exception) { throw IOException("Respuesta de sincronización inválida", error) }
 
     companion object {
+        private val uploadJson = Json { encodeDefaults = true }
+
+        /** La API exige protocol_version incluso cuando coincide con el valor por defecto. */
+        internal fun encodeUpload(batch: UploadBatch): ByteArray {
+            val bytes = uploadJson.encodeToString(batch).toByteArray()
+            requireResponse(bytes.size <= 256 * 1024)
+            return bytes
+        }
+
         fun validateReceipt(receipt: NodeReceipt, scope: String) {
             requireResponse(receipt.scope == scope && receipt.receiver_id.isNotBlank() &&
                 receipt.receiver_id.length <= 128 && isUuid4(receipt.receipt_id) &&
