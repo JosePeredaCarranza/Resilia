@@ -60,6 +60,10 @@ internal class IncidentViewModel(
         mutableState.update { if (it.submitting) it else change(it).copy(saved = false, feedback = null) }
     }
 
+    /**
+     * Guarda el reporte de peligro antes de preparar su foto. Si la foto falla, el reporte sigue
+     * guardado.
+     */
     fun publish() {
         val draft = state.value
         val kind = draft.kind ?: return

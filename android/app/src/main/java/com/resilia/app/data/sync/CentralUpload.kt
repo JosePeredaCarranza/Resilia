@@ -20,6 +20,13 @@ internal class CentralUpload(
     private val clock: Clock,
     private val apiFactory: (String) -> NodeSyncApi = { NodeSyncApi(it) },
 ) {
+    /**
+     * Envía reportes propios a la central por HTTPS con un permiso vigente. Guarda su acuse y
+     * mantiene pendiente la entrega al Nodo.
+     *
+     * @param owner Cuenta propietaria de los reportes que se pueden enviar.
+     * @param grant Permiso temporal con la dirección de la central y el acceso para subir reportes.
+     */
     suspend fun send(owner: String, grant: CentralAccess) {
         val now = clock.instant()
         if (grant.expires_at <= now.epochSecond) return

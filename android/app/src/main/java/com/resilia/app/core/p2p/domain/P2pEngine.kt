@@ -45,6 +45,12 @@ class P2pEngine(
         require(localSenderId.isNotBlank() && localSenderId.length <= 128)
     }
 
+    /**
+     * Prepara el intercambio con un teléfono cercano y envía el saludo del protocolo. Si su saludo
+     * llegó antes de que se abriera la conexión, lo procesa aquí.
+     *
+     * @param peerId Identificador del enlace que entrega Nearby.
+     */
     suspend fun onConnected(peerId: String) {
         val receivedReceipt = events.run(peerId) {
             if (sessions.containsKey(peerId)) return@run false
@@ -101,6 +107,13 @@ class P2pEngine(
         }
     }
 
+    /**
+     * Retoma el intercambio tras un fallo del canal. Libera los envíos fallidos para que puedan
+     * volver a intentarse.
+     *
+     * @param peerId Identificador del enlace que se quiere recuperar.
+     * @param failedIds Identificadores de los mensajes que el canal no pudo enviar.
+     */
     internal suspend fun recoverPeer(peerId: String, failedIds: Set<String>) {
         events.run(peerId) {
             val session = sessions[peerId] ?: return@run

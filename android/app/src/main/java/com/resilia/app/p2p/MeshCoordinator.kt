@@ -33,6 +33,13 @@ class MeshCoordinator(
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError = _lastError.asStateFlow()
 
+    /**
+     * Inicia un solo motor para la malla. Organiza los eventos de cada teléfono por separado para
+     * que un enlace lento no detenga los demás.
+     *
+     * @param senderId Identificador con el que este teléfono se presenta a otros dispositivos.
+     * @param awaitTrust Operación que espera a que las claves de verificación estén listas.
+     */
     fun start(senderId: String, awaitTrust: suspend () -> Unit = {}) {
         if (running != null) return
         val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))

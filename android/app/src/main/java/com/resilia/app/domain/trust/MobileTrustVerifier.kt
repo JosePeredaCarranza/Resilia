@@ -59,6 +59,14 @@ class MobileTrustVerifier(
 
     fun verify(message: ResiliaMessage): TrustVerificationStatus = check(message).first
 
+    /**
+     * Comprueba por separado si la firma es válida y si la clave tiene permiso para emitir ese
+     * aviso o comprobante.
+     *
+     * @param message Mensaje cuya firma y permiso de emisión se quieren comprobar.
+     * @return El estado de la firma y un valor que indica si la clave tiene permiso para emitir el
+     *     mensaje.
+     */
     internal fun check(message: ResiliaMessage): Pair<TrustVerificationStatus, Boolean> {
         val signature = message.signature ?: return TrustVerificationStatus.UNSIGNED to false
 
@@ -83,7 +91,13 @@ class MobileTrustVerifier(
         return TrustVerificationStatus.VERIFIED to permitsInstitutionalMessage(message, trustedKey)
     }
 
-    /** Un aviso o comprobante solo puede mostrarse como oficial si está VERIFIED. */
+    /**
+     * Un aviso o comprobante es oficial si la firma es válida y la clave tiene permiso para
+     * emitirlo.
+     *
+     * @param message Mensaje que se quiere comprobar.
+     * @return `true` si es un aviso o comprobante con firma válida y una clave autorizada.
+     */
     fun isAuthorizedInstitutionalMessage(message: ResiliaMessage): Boolean = check(message).second
 
     private fun permitsInstitutionalMessage(message: ResiliaMessage, key: TrustedKeyEntry): Boolean {

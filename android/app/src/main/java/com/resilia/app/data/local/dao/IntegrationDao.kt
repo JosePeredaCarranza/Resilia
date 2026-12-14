@@ -13,6 +13,16 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface IntegrationDao {
+    /**
+     * Recorta la copia local de mensajes ajenos que ya vencieron según su edad y cantidad.
+     *
+     * @param owner Cuenta cuyos mensajes se conservan.
+     * @param now Fecha y hora para distinguir los mensajes vigentes de los vencidos, en UTC.
+     * @param cutoff Fecha y hora límite. Los mensajes ajenos que vencieron hasta ese momento se
+     *     eliminan.
+     * @param keep Máximo de mensajes ajenos vencidos que conserva la caché.
+     * @return Cantidad de mensajes eliminados.
+     */
     @Query("""
         DELETE FROM messages WHERE id IN (
           SELECT id FROM messages

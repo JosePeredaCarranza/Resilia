@@ -16,6 +16,16 @@ class CreateLocalMessageUseCase(
     private val locationProvider: suspend () -> GeoCoordinates? = { null },
 ) {
 
+    /**
+     * Valida el reporte y lo guarda en el teléfono para enviarlo después. Si el reporte ya trae una
+     * ubicación, conserva esa en lugar de buscar otra.
+     *
+     * @param request Datos del SOS, reporte de peligro o check-in que se quiere guardar.
+     * @param now Fecha y hora para crear el mensaje y calcular su vencimiento.
+     * @param useDeviceLocation Permite buscar la ubicación del teléfono si el reporte llega sin
+     *     coordenadas.
+     * @return El paquete guardado o el motivo por el que no se pudo guardar.
+     */
     suspend fun execute(
         request: LocalCreationRequest,
         now: Instant = Instant.now(),

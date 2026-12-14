@@ -13,6 +13,15 @@ import kotlinx.serialization.json.contentOrNull
 internal val byPriority = compareBy<StoredMessage> { it.message.priority.ordinal }
     .thenByDescending { it.createdAt }
 
+/**
+ * Organiza los avisos, envíos propios y alertas recibidas en las pestañas de Inicio. Los reportes
+ * propios siguen en el historial cuando vencen.
+ *
+ * @param messages Mensajes de la cuenta disponibles en el teléfono.
+ * @param now Hora para revisar la vigencia y calcular cuánto tiempo pasó.
+ * @param communityAlerts Resúmenes de alertas que llegaron a través del Nodo.
+ * @return Los avisos, envíos propios, alertas y estado personal que muestra Inicio.
+ */
 internal fun homeMessages(
     messages: List<StoredMessage>,
     now: Instant,
@@ -44,6 +53,16 @@ private val reportTypes = setOf(
 )
 private val alertTypes = setOf(ResiliaMessageType.SOS, ResiliaMessageType.INCIDENT)
 
+/**
+ * Une las alertas de Nearby con los resúmenes del Nodo. Si ya existe el paquete completo, muestra
+ * ese en lugar del resumen.
+ *
+ * @param visible Mensajes guardados cuyos identificadores sirven para evitar duplicados.
+ * @param received Mensajes recibidos que todavía están vigentes.
+ * @param community Resúmenes de alertas que entregó el Nodo.
+ * @param now Hora para descartar resúmenes vencidos.
+ * @return Las tarjetas de alertas ordenadas por prioridad y, en caso de empate, por fecha.
+ */
 private fun alertCards(
     visible: List<StoredMessage>,
     received: List<StoredMessage>,

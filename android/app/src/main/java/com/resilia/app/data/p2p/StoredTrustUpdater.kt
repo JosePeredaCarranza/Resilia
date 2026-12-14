@@ -16,6 +16,10 @@ class StoredTrustUpdater(
     private val messages: MessageRepository,
     private val trust: MobileTrustVerifier,
 ) {
+    /**
+     * Vuelve a verificar los mensajes guardados con las claves disponibles. Si un comprobante ahora
+     * es válido y está autorizado, lo aplica al reporte.
+     */
     suspend fun refresh() {
         val validator = PacketValidator(Clock.systemUTC())
         val dao = database.integrationDao()

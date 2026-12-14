@@ -18,6 +18,13 @@ internal class PeerInventoryExchange(
 ) {
     enum class Progress { WAITING, INVALID, COMPLETE }
 
+    /**
+     * Anuncia por partes los mensajes que aún pueden retransmitirse. Si el envío se interrumpe,
+     * retoma desde los mensajes que faltan por anunciar.
+     *
+     * @param session Datos del intercambio con el otro teléfono.
+     * @param heartbeat Permite emitir un anuncio vacío para mantener activo el intercambio.
+     */
     suspend fun sendInventory(session: PeerSession, heartbeat: Boolean = false) {
         val items = messageStore.getRelayInventory(propagationPolicy)
             .filter {
@@ -43,6 +50,13 @@ internal class PeerInventoryExchange(
         session.sentInventory = true
     }
 
+    /**
+     * Pide los mensajes que faltan o cuyo contenido difiere, empezando por los de mayor prioridad.
+     *
+     * @param session Intercambio con el teléfono que anunció sus mensajes.
+     * @param frame Parte de la lista de mensajes anunciados por el otro teléfono.
+     * @return Indica si la lista terminó, todavía falta una parte o la parte recibida era inválida.
+     */
     suspend fun receivePage(session: PeerSession, frame: InventoryFrame): Progress {
         val ids = frame.items.map { it.id }
         if (ids.size > PAGE_SIZE || (frame.hasMore && ids.isEmpty()) || ids.toSet().size != ids.size) {
@@ -88,6 +102,13 @@ internal class PeerInventoryExchange(
         request(session, frame.knownReceipts.filter { it !in localIds })
     }
 
+    /**
+     * Entrega solo los mensajes que este teléfono anunció a ese dispositivo durante el intercambio.
+     *
+     * @param session Intercambio que registra qué mensajes se anunciaron a ese teléfono.
+     * @param frame Solicitud con los identificadores que el otro teléfono quiere recibir.
+     * @return Los paquetes solicitados que están disponibles para ese intercambio.
+     */
     suspend fun requestedPackets(session: PeerSession, frame: DiffFrame): List<ResiliaPacket> {
         if (frame.requestedIds.size > PAGE_SIZE) return emptyList()
 

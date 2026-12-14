@@ -198,6 +198,10 @@ class SosViewModel(
         return updated.joinToString(", ")
     }
 
+    /**
+     * Espera un momento por la ubicación y guarda el SOS aunque no consiga una lectura. Muestra la
+     * confirmación cuando el teléfono ya guardó el reporte.
+     */
     fun enviarSos() {
         val actual = _state.value
         if (actual.isSubmitting || actual.pantallaActual != "FORMULARIO") return

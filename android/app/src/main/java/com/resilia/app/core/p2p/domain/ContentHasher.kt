@@ -15,6 +15,13 @@ class ContentHasher {
         explicitNulls = true
     }
 
+    /**
+     * Escribe el contenido del mensaje en un formato JSON uniforme. Omite la firma para que
+     * agregarla no cambie la huella del contenido.
+     *
+     * @param message Mensaje cuyo contenido se va a convertir a JSON uniforme.
+     * @return El JSON listo para calcular la huella del contenido.
+     */
     fun canonicalContent (message: ResiliaMessage): String {
         val messageJson = json.encodeToJsonElement(
             ResiliaMessage.serializer(),

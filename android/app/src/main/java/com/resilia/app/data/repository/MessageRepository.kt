@@ -22,6 +22,13 @@ class MessageRepository(
     fun observeStoredMessages(): Flow<List<StoredMessage>> =
         decodeChanges(messageDao.observeAllMessages())
 
+    /**
+     * Sigue los mensajes que la cuenta puede ver. Los check-ins y comprobantes de otra cuenta
+     * quedan fuera.
+     *
+     * @param owner Identificador de la cuenta que consulta sus mensajes propios.
+     * @return Un flujo que entrega la lista de mensajes visibles cada vez que cambia.
+     */
     fun observeVisibleMessages(owner: String): Flow<List<StoredMessage>> =
         decodeChanges(messageDao.observeVisibleMessages(owner))
 
@@ -92,6 +99,18 @@ class MessageRepository(
         nowIso: String
     ): DeduplicationResult = receivePeerPacket(packet, fromPeerId, nowIso, null, "UNVERIFIED")
 
+    /**
+     * Registra que un mensaje llegó de otro teléfono. Al guardarlo suma el salto de esa recepción;
+     * si ya venció o llegó al límite, lo rechaza.
+     *
+     * @param packet Mensaje y datos de tránsito recibidos.
+     * @param fromPeerId Identificador del teléfono que entregó el paquete.
+     * @param nowIso Fecha y hora de recepción, en UTC.
+     * @param knownContentHash Huella del mensaje que ya se calculó. Si falta, se calcula al
+     *     guardar.
+     * @param verification Estado de verificación de la firma.
+     * @return Si se guardó, ya existía, entró en conflicto, venció o alcanzó el límite de saltos.
+     */
     internal suspend fun receivePeerPacket(
         packet: ResiliaPacket,
         fromPeerId: String,

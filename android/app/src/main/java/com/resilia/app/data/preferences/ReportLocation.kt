@@ -21,6 +21,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 class ReportLocation(private val context: Context, private val settings: MobileSettingsStore) {
     @Volatile private var lastFix: Location? = null
 
+    /**
+     * Busca una ubicación reciente y precisa si el usuario autorizó compartirla. Si se pide
+     * actualizar, espera una lectura nueva y usa la anterior si todavía sirve.
+     *
+     * @param waitMillis Tiempo máximo de espera para una lectura nueva, en milisegundos.
+     * @param refresh Indica si se debe buscar una lectura nueva aunque ya haya una reciente.
+     * @return Las coordenadas con su precisión, o `null` si el permiso, la configuración o la
+     *     lectura no lo permiten.
+     */
     @SuppressLint("MissingPermission")
     suspend fun read(waitMillis: Long = 2_000, refresh: Boolean = false): GeoCoordinates? {
         if (!canReadLocation()) return null

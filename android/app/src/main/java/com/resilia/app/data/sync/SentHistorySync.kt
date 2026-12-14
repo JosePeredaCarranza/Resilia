@@ -24,6 +24,15 @@ internal class SentHistorySync(
     private val messageDao = database.messageDao()
     private val validator = PacketValidator(clock)
 
+    /**
+     * Recupera los reportes propios confirmados por el Nodo, incluso si vencieron. Guarda cada
+     * parte del historial junto con el punto desde el que continuará.
+     *
+     * @param token Acceso a la consulta privada del historial.
+     * @param owner Cuenta a la que deben pertenecer los reportes descargados.
+     * @param stream Identificador que permite recordar dónde continuar la descarga.
+     * @return La última página consultada, o `null` si el Nodo no ofrece la consulta de historial.
+     */
     suspend fun download(token: String, owner: String, stream: String): SentResponse? {
         var cursor = integrationDao.syncState(stream)?.cursor
         var latest: SentResponse? = null

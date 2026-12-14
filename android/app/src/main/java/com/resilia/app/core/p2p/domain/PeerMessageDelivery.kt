@@ -39,6 +39,14 @@ internal class PeerMessageDelivery(
         }
     }
 
+    /**
+     * Confirma la recepción cuando el mensaje quedó guardado o ya estaba en el teléfono. Si falla
+     * el almacenamiento, deja que el otro teléfono vuelva a intentarlo.
+     *
+     * @param session Intercambio con el teléfono que envió el mensaje.
+     * @param frame Trama con el paquete que se intenta guardar.
+     * @return Si se guardó, ya existía, fue rechazado o falló el almacenamiento.
+     */
     suspend fun receiveTransfer(session: PeerSession, frame: TransferFrame): ReceiveResult {
         val messageId = frame.packet.message.id
         val result = receiveMessageUseCase.receive(
@@ -58,6 +66,13 @@ internal class PeerMessageDelivery(
         return result
     }
 
+    /**
+     * Acepta la respuesta del otro teléfono solo si hay un envío pendiente para ese mensaje y ese
+     * par.
+     *
+     * @param session Intercambio donde se registró el envío pendiente.
+     * @param frame Respuesta del otro teléfono sobre ese envío.
+     */
     suspend fun handleAck(session: PeerSession, frame: AckFrame) {
         if (frame.scope != AckType.ACK_PEER || frame.messageId !in session.awaitingAckIds) return
 
