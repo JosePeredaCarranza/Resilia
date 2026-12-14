@@ -90,6 +90,7 @@ class ResiliaApplication : Application() {
         return SosPosition(fix, reference).also { lastSosPosition = it }
     }
     private val nodeApi by lazy { NodeSyncApi(BuildConfig.AUTH_BASE_URL) }
+    internal val laptop by lazy { LaptopBluetooth(this, nodeApi, sessions) }
     internal val photoSync by lazy {
         ReportPhotoSync(reportPhotos, database, nodeApi, BuildConfig.AUTH_BASE_URL.trimEnd('/')) { sessions.current.value }
     }
@@ -97,6 +98,7 @@ class ResiliaApplication : Application() {
     val synchronizer by lazy {
         HttpSynchronizer(database, messages, sessions, nodeApi, trust,
             preferences, senderId, BuildConfig.AUTH_BASE_URL.trimEnd('/'),
+            deliver = laptop::upload,
             scheduleUploadRetry = scheduler::retryUploadAt, requestPhotos = { owner, enabled ->
                 photoSync.advertise(owner, enabled)
                 if (enabled) scheduler.requestPhotos()

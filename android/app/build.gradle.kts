@@ -8,6 +8,12 @@ plugins {
 val authBaseUrl = providers.gradleProperty("resiliaAuthBaseUrl").orNull
     ?: "http://127.0.0.1:8000/"
 val optimizeDebug = providers.gradleProperty("resiliaOptimizeDebug").map(String::toBoolean).orElse(false)
+// Directorio público de la instalación. Nunca se empaqueta la clave privada del receptor.
+val nearbyNodes = providers.fileContents(rootProject.layout.projectDirectory.file("nodos.local"))
+    .asText.orElse("").get().lineSequence().map(String::trim).filter(String::isNotEmpty)
+    .onEach { require(it.matches(Regex("([0-9A-F]{2}:){5}[0-9A-F]{2} [A-Za-z0-9+/]+=*"))) {
+        "Entrada incorrecta en nodos.local"
+    } }.joinToString(";")
 
 android {
     namespace = "com.resilia.app"
@@ -24,6 +30,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["notAnnotation"] = "com.resilia.app.ui.RealNodeTest"
         buildConfigField("String", "AUTH_BASE_URL", "\"$authBaseUrl\"")
+        buildConfigField("String", "NEARBY_NODES", "\"$nearbyNodes\"")
     }
 
     buildTypes {

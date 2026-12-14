@@ -1,6 +1,6 @@
 # RESILIA
 
-RESILIA conecta a la comunidad de la Universidad Nacional Mayor de San Marcos (UNMSM) durante emergencias. Android puede guardar un SOS, un reporte de peligro o un check-in sin Internet. Los teléfonos pueden retransmitir mensajes por Nearby, y el Nodo los recibe por HTTP cuando hay una ruta de red. El Centro de Comando consulta los reportes guardados.
+RESILIA conecta a la comunidad de la Universidad Nacional Mayor de San Marcos (UNMSM) durante emergencias. Android guarda los reportes sin internet y puede retransmitirlos entre teléfonos por Nearby. El Nodo recibe los mensajes por la API o por Bluetooth desde un teléfono cercano. El Centro de Comando consulta los reportes guardados.
 
 ## Componentes y guías
 

@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from app.database import Base, get_db
 from app.main import create_app
 from app.models import AuthSession, User
-from app.security import hash_password, hash_token
+from app.security import bluetooth_upload_key, hash_password, hash_token
 from app.revoke_sessions import revoke_user_sessions
 
 
@@ -45,6 +45,25 @@ def setup(tmp_path):
     with TestClient(app) as client:
         yield client, local_session
     engine.dispose()
+
+
+def test_bluetooth_grant_only_allows_upload_and_ends_with_session(setup):
+    client, _ = setup
+    token = client.post("/v1/auth/login", json={
+        "username": "usuario@unmsm.edu.pe", "password": "clave-segura-de-prueba",
+    }).json()["access_token"]
+    grant = bluetooth_upload_key(token)
+    headers = {"Authorization": f"Bluetooth {grant}"}
+    batch = {"protocol_version": 1, "batch_id": "72ebba67-b724-4015-bfe4-b9d1c892499b",
+             "sender_id": "android", "messages": [{"malformed": True}]}
+    url = "/v1/messages/batch"
+    assert client.post(url, headers=headers, json=batch).status_code == 200
+    assert client.get("/v1/auth/me", headers=headers).status_code == 401
+    assert client.get("/v1/reports", headers=headers).status_code == 401
+    assert client.get("/v1/auth/me", headers={"Authorization": f"Bearer {grant}"}).status_code == 401
+    assert client.post(url, headers={"Authorization": f"Bluetooth {token}"}, json=batch).status_code == 401
+    assert client.post("/v1/auth/logout", headers={"Authorization": f"Bearer {token}"}).status_code == 204
+    assert client.post(url, headers=headers, json=batch).status_code == 401
 
 
 def test_login_me_and_logout(setup):

@@ -107,6 +107,10 @@ internal fun SettingsScreen(store: MobileSettingsStore, onBack: () -> Unit) {
                     else locationPermission.launch(preciseLocationPermissions)
                 }
             }
+            val app = context.applicationContext as? com.resilia.app.ResiliaApplication
+            if (app != null && app.laptop.configured) {
+                SettingsSection("Conexión directa") { LaptopSetting(app) }
+            }
             SettingsSection("Apariencia") {
                 SettingsToggle(R.raw.settings_dark, "Modo oscuro", "Usar tema oscuro en la aplicación", state.darkMode) {
                     enabled -> store.update { it.copy(darkMode = enabled) }
@@ -135,7 +139,7 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
 }
 
 @Composable
-private fun SettingsToggle(@RawRes icon: Int, title: String, description: String, checked: Boolean,
+internal fun SettingsToggle(@RawRes icon: Int, title: String, description: String, checked: Boolean,
     onChange: (Boolean) -> Unit) {
     SettingsRow(icon, title, description, Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange)) {
         Box(Modifier.height(34.dp).width(1.dp).background(ResiliaColors.CardOutline))
@@ -146,7 +150,7 @@ private fun SettingsToggle(@RawRes icon: Int, title: String, description: String
 }
 
 @Composable
-private fun SettingsLink(@RawRes icon: Int, title: String, description: String, onClick: () -> Unit) {
+internal fun SettingsLink(@RawRes icon: Int, title: String, description: String, onClick: () -> Unit) {
     SettingsRow(icon, title, description, Modifier.clickable(role = Role.Button, onClick = onClick)) {
         SvgImage(R.raw.settings_chevron, Modifier.size(6.89.dp, 12.43.dp), settingsIconTint())
     }

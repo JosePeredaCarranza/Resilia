@@ -4,13 +4,15 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .database import SessionLocal, initialize_database
-from .models import AuthSession, User
+from .models import AuthSession, BluetoothUploadGrant, User
 
 
 def revoke_user_sessions(db: Session, username: str) -> int:
     user = db.scalar(select(User).where(User.username == username.strip().casefold()))
     if user is None:
         raise ValueError("Ese usuario no existe")
+    sessions = select(AuthSession.token_hash).where(AuthSession.user_id == user.id)
+    db.execute(delete(BluetoothUploadGrant).where(BluetoothUploadGrant.session_hash.in_(sessions)))
     result = db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
     db.commit()
     return result.rowcount

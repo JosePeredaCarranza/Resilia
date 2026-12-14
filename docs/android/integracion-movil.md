@@ -1,14 +1,28 @@
 # Android e integración móvil
 
-## Compilar y conectar
+## Generar el APK desde un clon
 
-Abre `android/` en Android Studio. Usa el JDK configurado por el IDE y deja que Gradle sincronice el proyecto. Para compilar desde PowerShell en esa carpeta:
+1. Abre la carpeta `android/` del repositorio en Android Studio. Instala la plataforma del SDK de Android 37 desde SDK Manager y espera a que termine la sincronización de Gradle. El proyecto incluye el Gradle Wrapper. La primera compilación necesita conexión para descargar dependencias.
+2. Si quieres entregar reportes directamente a Windows por Bluetooth, prepara `android/nodos.local` antes de compilar. Consulta las opciones más abajo. Sin ese archivo funcionan la API y el intercambio entre celulares por Nearby.
+3. Abre PowerShell en `android/`, donde está `gradlew.bat`. Sustituye la URL del ejemplo por la dirección HTTPS del Nodo que gestiona las cuentas. Si PowerShell no encuentra Java, configura `$env:JAVA_HOME` con la ruta del JDK de Android Studio.
 
 ```powershell
-.\gradlew.bat :app:assembleDebug "-PresiliaAuthBaseUrl=https://tu-nodo/"
+.\gradlew.bat :app:assembleDebug "-PresiliaAuthBaseUrl=https://tu-nodo.example/" "-PresiliaOptimizeDebug=true"
+explorer.exe .\app\build\outputs\apk\debug
 ```
 
-El APK queda en `app/build/outputs/apk/debug/resilia.apk`. Usa la dirección HTTPS de tu instalación para teléfonos. En el emulador, `http://10.0.2.2:8000/` apunta al puerto 8000 de la PC. Sustituye el puerto si cambiaste `RESILIA_HTTP_PORT`. Para USB con `http://127.0.0.1:8000/`, configura `adb reverse tcp:8000 tcp:8000`. Consulta [cómo levantar el Nodo](../../nodo-unmsm/README.md#ejecutar-con-docker).
+El archivo queda en `android/app/build/outputs/apk/debug/resilia.apk`. Para depurar desde Android Studio, omite `-PresiliaOptimizeDebug=true`. Para actualizar una instalación sin perder los datos locales, usa la misma clave de firma que en la versión instalada. Cada equipo puede tener una clave de depuración distinta.
+
+### Preparar la conexión directa con Windows
+
+- **Usar un Nodo existente.** Pide al responsable del Nodo su archivo público `nodos.local` por un canal de confianza. Cópialo dentro de `android/` antes de compilar. El archivo contiene la dirección Bluetooth y el certificado público del receptor. La clave privada permanece en la laptop receptora.
+- **Usar otra laptop como Nodo.** En esa laptop, sigue la [guía del receptor de Windows](../../nodo-unmsm/README.md#recibir-reportes-de-android-por-bluetooth-en-windows). El comando `python windows/identidad.py`, ejecutado desde `nodo-unmsm/`, genera el directorio de esa instalación. Compila con la API del mismo Nodo que recibirá los reportes.
+
+Para probar sin internet, inicia sesión una vez con acceso al Nodo, concede los permisos de dispositivos cercanos y deja encendido Bluetooth. Con el receptor en ejecución, el teléfono puede entregar los reportes sin emparejamiento.
+
+### API en la PC de desarrollo
+
+En el emulador, `http://10.0.2.2:8000/` apunta al puerto 8000 de la PC. Para un teléfono conectado por USB, usa `http://127.0.0.1:8000/` con `adb reverse tcp:8000 tcp:8000`. Sustituye el puerto si cambiaste `RESILIA_HTTP_PORT`. Consulta [cómo levantar el Nodo](../../nodo-unmsm/README.md#ejecutar-con-docker).
 
 ## Qué hace la app
 
@@ -25,7 +39,7 @@ El APK queda en `app/build/outputs/apk/debug/resilia.apk`. Usa la dirección HTT
 
 1. Room conserva el mensaje y sus pendientes, incluso si el proceso se cierra. Google Nearby Connections usa `P2P_CLUSTER` con el servicio `pe.edu.unmsm.resilia.mesh.v1`. Una vez conectados, los teléfonos comparan inventarios. La ventana de envío reanuda las páginas pendientes y transfiere primero los mensajes de mayor prioridad.
 2. El receptor solicita los UUID faltantes, valida el contenido y suma un salto al recibir por P2P. Emite `ACK_PEER` solo después de guardar. Repetir una transferencia conserva un solo mensaje lógico.
-3. Con una ruta al Nodo, Android sube lotes por HTTP y conserva el contador de saltos. Registra `ACK_NODE` al validar la respuesta del Nodo. Room guarda el plazo de reintento y WorkManager programa el siguiente pendiente.
+3. Android sube lotes al Nodo conservando los saltos. Con internet prioriza HTTP. Sin internet busca un [receptor de Windows autorizado](../../nodo-unmsm/README.md#recibir-reportes-de-android-por-bluetooth-en-windows) por Bluetooth y verifica su certificado con TLS 1.3, sin pedir emparejamiento. Un anuncio BLE adelanta los reintentos pendientes por fallos temporales. Solo registra `ACK_NODE` al validar la respuesta del Nodo. Room conserva los pendientes y WorkManager programa los reintentos.
 4. La app consulta avisos, historial y alertas del Nodo. Si el mismo SOS llega por Nearby y por HTTP, se muestra y notifica una vez por UUID y cuenta. Un resumen del Nodo abre **Alertas cercanas**.
 
 La malla en segundo plano usa `MeshService` y su notificación persistente. Requiere sesión, permisos Nearby y radios activas. Se considera activa cuando Nearby confirma tanto el anuncio como la búsqueda. La instalación usa un identificador de transporte propio. El intercambio mantiene el contenido y la firma originales. Las reglas y modelos están en el [contrato v1](../protocols/contrato-integracion-v1.md) y la [API del Nodo](../backend/api-nodo.md#sincronización-móvil).

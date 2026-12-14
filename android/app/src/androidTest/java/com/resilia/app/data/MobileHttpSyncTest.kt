@@ -106,7 +106,12 @@ class MobileHttpSyncTest {
     }
 
     @Test
-    fun reconnectOrManualSyncRetriesTransientFailuresImmediately() = runBlocking {
+    fun reconnectOrManualSyncRetriesTransientFailuresImmediately() = retryTransientFailure(encounter = false)
+
+    @Test
+    fun nearbyNodeRetriesTransientFailureWithoutWaitingForInternet() = retryTransientFailure(encounter = true)
+
+    private fun retryTransientFailure(encounter: Boolean) = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, ResiliaDatabase::class.java).build()
         MockWebServer().use { server ->
             try {
@@ -135,7 +140,12 @@ class MobileHttpSyncTest {
                         return MockResponse().setBody(text)
                     }
                 }
-                assertTrue(sync.synchronize(force = true).isSuccess)
+                if (encounter) {
+                    sync.onNodeEncounter(session)
+                    assertEquals(2, server.requestCount)
+                    sync.onNodeEncounter(session)
+                    assertEquals(2, server.requestCount)
+                } else assertTrue(sync.synchronize(force = true).isSuccess)
                 assertTrue(db.messageDao().getById(packet.message.id)!!.ackNode)
             } finally { db.close() }
         }
